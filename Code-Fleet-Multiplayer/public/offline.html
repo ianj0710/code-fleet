@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code Fleet · OCR J277</title>
+<style>
+/* Classroom display themes */
+:root {
+ color-scheme: light;
+ --bg:#f4f6f8; --panel:#fff; --line:#ccd5de; --text:#182633; --sub:#4d6070;
+ --accent:#20547b; --on-accent:#fff; --control:#fff; --wash:#eef3f7; --border:#9aaab8;
+ --water:#eaf1f6; --water-line:#bacbd9; --ship:#3c6480;
+ --hit-bg:#fff0dc; --sunk-bg:#f7e8ed; --sunk-ink:#8b2746; --miss:#ad2536;
+ --good:#e2f1e8; --bad:#fae8e9;
+}
+:root[data-theme="dark"] {
+ color-scheme: dark;
+ --bg:#141b22; --panel:#1c2731; --line:#3c4c5b; --text:#edf2f6; --sub:#becbd6;
+ --accent:#a4d2f3; --on-accent:#132532; --control:#263441; --wash:#23313d; --border:#657789;
+ --water:#263a48; --water-line:#4a6172; --ship:#365f79;
+ --hit-bg:#533324; --sunk-bg:#482936; --sunk-ink:#f6a7bd; --miss:#ff929c;
+ --good:#254638; --bad:#59343d;
+}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);min-height:100vh;color:var(--text);font:17px/1.45 system-ui,sans-serif}
+header,main{max-width:1210px;margin:auto;padding:20px clamp(14px,4vw,42px)}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:1px solid var(--line)}header strong{font-size:1.25rem;letter-spacing:-.015em}small,.muted{color:var(--sub)}h1,h2,h3,p{margin:0 0 .65rem}h1{font-size:clamp(1.75rem,4vw,3rem);line-height:1.12}h2{font-size:1.3rem}.layout,.topics,.boards,.answers{display:grid;gap:14px}.layout{grid-template-columns:1fr 1.65fr}.topics,.answers{grid-template-columns:repeat(2,minmax(0,1fr))}.panel,.board{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:clamp(14px,2vw,24px)}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}.topbar{justify-content:space-between}.boards{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}.boards .board{padding:12px}.boards .board h3{font-size:1rem}.boards .board .grid{max-width:350px;margin-inline:auto}.setupgrid{max-width:470px;margin:12px auto}.grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}.grid > span,.cell{display:grid;place-items:center;aspect-ratio:1;min-width:0}.coord{color:var(--sub);font-size:.86rem}.cell{width:100%;padding:0;font-weight:800;border-radius:5px;background:var(--water);border:1px solid var(--water-line)}.cell[disabled]{opacity:1;cursor:default}.cell.ship,.cell.preview{background:var(--ship);color:#fff}.cell.hit{background:var(--hit-bg);color:var(--text)}.cell.sunk{background:var(--sunk-bg);color:var(--sunk-ink)}.cell.miss{background:var(--wash);color:var(--miss)}.cell.blocked{outline:2px solid var(--miss);outline-offset:-2px}.board.target{border-color:var(--accent)}.board.out{opacity:.72}.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:800}button,select,input[type=text]{font:inherit;color:inherit;background:var(--control);border:1px solid var(--border);border-radius:5px;padding:8px 13px}button{cursor:pointer}button:not(:disabled):hover{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:disabled{opacity:.55;cursor:default}input[type=text]{width:100%;margin:.3rem 0 .65rem}input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;flex:none}.topic{display:flex;align-items:flex-start;gap:7px;background:var(--wash);padding:9px;border-radius:4px;font-size:.94rem}.answers button{text-align:left;font-size:1.05rem}.answers button.good{background:var(--good);opacity:1}.answers button.bad{background:var(--bad);opacity:1}.feedback{margin-top:12px;padding:12px;border-left:3px solid var(--accent);background:var(--wash)}.message{min-height:1.5em;color:var(--accent)}.tag{display:inline-block;margin-bottom:8px;color:var(--accent);font-weight:700}.fleetstrip{display:flex;flex-wrap:wrap;gap:7px}.fleetstrip span{padding:4px 8px;border-radius:5px;background:var(--wash)}.fleetstrip .placed{color:var(--accent)}.privacy{text-align:center;padding-block:50px}.round-title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}.question{white-space:pre-wrap}.compact{margin:4px 0}.focus{margin-top:12px}summary{cursor:pointer;color:var(--accent)}a{color:var(--accent)}@media(min-width:1050px){.boards.four{grid-template-columns:repeat(var(--teams),minmax(0,1fr))}}@media(max-width:740px){.layout{grid-template-columns:1fr}}@media(max-width:450px){.topics,.answers{grid-template-columns:1fr}.boards{grid-template-columns:1fr}}
+
+.shot-icon{display:inline-block;font:800 clamp(.85rem,2vw,1.45rem)/1 system-ui,sans-serif;vertical-align:middle}
+.grid .shot-icon{display:block}
+.cell.sunk .shot-icon{font-size:clamp(.75rem,1.55vw,1.1rem)}
+.cell.impact{position:relative;z-index:1;animation:impact .48s ease-out}
+.cell.impact .shot-icon{animation:mark-in .36s ease-out}
+.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:mark-in .36s ease-out,flame-flicker .34s ease-in-out .36s 3 alternate}
+.cell.impact.miss{--flash:var(--miss)}
+.cell.impact.hit,.cell.impact.sunk{--flash:#ffb65e}
+.legend-miss{color:var(--miss)}
+@keyframes impact{0%{box-shadow:0 0 0 0 var(--flash)}55%{box-shadow:0 0 0 4px var(--flash)}100%{box-shadow:0 0 0 9px transparent}}
+@keyframes mark-in{0%{opacity:0;transform:scale(.45)}65%{transform:scale(1.28)}100%{opacity:1;transform:scale(1)}}
+@keyframes flame-flicker{from{transform:scale(1);opacity:1}to{transform:scale(.91,1.13);opacity:.82}}
+@media(prefers-reduced-motion:reduce){.cell.impact,.cell.impact .shot-icon,.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:none}}
+header small{display:block;font-size:.8rem;font-weight:500}
+.toolbar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.toolbar button{font-size:.875rem}
+.setup-intro{margin-bottom:20px;max-width:62ch}
+.layout > .panel > h2{padding-bottom:10px;border-bottom:1px solid var(--line)}
+.board.target{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:530px){header{align-items:flex-start}header strong{white-space:nowrap}.toolbar{gap:5px}.toolbar button{padding:6px 8px}}
+</style>
+<header><div><strong>Code Fleet</strong><small>OCR J277</small></div><div class="toolbar"><button id="theme" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="full">Full screen</button><button id="reset" hidden>New game</button></div></header>
+<main id="app"></main>
+<script>
+'use strict';
+const topics = {
+ '1.1':'Systems architecture','1.2':'Memory and storage','1.3':'Networks, connections and protocols','1.4':'Network security','1.5':'Systems software','1.6':'Ethical, legal, cultural and environmental impacts',
+ '2.1':'Algorithms','2.2':'Programming fundamentals','2.3':'Producing robust programs','2.4':'Boolean logic','2.5':'Programming languages and IDEs'
+};
+// First option is the answer. Options are shuffled when the question is drawn.
+const raw = {
+'1.1':[
+['Which register holds the address of the next instruction to fetch?','Program counter','Accumulator','Memory data register','Control unit','The program counter keeps track of the address of the next instruction.'],
+['What does the memory address register hold?','The address of the location being accessed','The contents fetched from that address','The most recent calculation result','The CPU clock speed','The MAR holds an address. The MDR holds the data being transferred.'],
+['Which CPU component carries out comparisons and arithmetic?','ALU','Control unit','Program counter','RAM','The arithmetic logic unit performs calculations and logical comparisons.'],
+['How can a larger cache improve performance?','More frequently used instructions and data can be held close to the CPU','It increases secondary storage capacity','It makes single-core programs use four cores','It removes the need to decode instructions','Access to cache is generally faster than access to RAM.'],
+['Which device typically contains an embedded system?','A microwave oven controller','A standalone HDMI cable','A passive heatsink','An unformatted USB cable','The microwave controller is a computer built into a device to perform a dedicated task.'],
+['Which sequence gives the CPU instruction cycle?','Fetch, decode, execute','Decode, execute, fetch','Execute, fetch, store','Fetch, execute, decode','The CPU fetches an instruction, interprets it and carries it out.']],
+'1.2':[
+['Which type of primary memory is normally volatile?','RAM','ROM','Flash memory','Optical storage','RAM loses its contents when power is removed.'],
+['Why might a laptop use an SSD instead of a hard disk?','It has no moving parts and is less vulnerable to knocks','It stores data only when powered','It reads using a laser','It always costs less per gigabyte','Solid-state drives have no moving read heads or spinning platters.'],
+['What is virtual memory?','Secondary storage used to extend available memory','A backup copy of the ROM','An extra processor core','A larger CPU cache','The operating system can move data between RAM and secondary storage when RAM is under pressure.'],
+['What must lossless compression allow?','Exact reconstruction of the original data','Removal of quiet audio samples','Reduction in colour depth','A guaranteed reduction for every file','Lossless decoding reproduces the original data exactly.'],
+['Ignoring metadata, what is the size of a 20 × 10 pixel image with a colour depth of 4 bits?','800 bits','200 bits','80 bits','800 bytes','Multiply width by height by colour depth.'],
+['What does a higher audio sample rate mean?','More sound measurements per second','More bits in each measurement','A shorter audio clip','Fewer channels recorded','Sample rate is the number of samples taken per second.'],
+['What is the main purpose of a character set?','To map characters to numeric codes','To compress an image','To define CPU registers','To order files by size','A character set assigns a code to each character it represents.']],
+'1.3':[
+['What is the effect of a central switch failing in a simple star network?','Devices connected through it lose that network connection','Only the device nearest the switch disconnects','The network automatically becomes a mesh','It increases bandwidth for everyone','The central switch is a single point of failure in this star.'],
+['Which device forwards data between different networks?','Router','Keyboard','Repeater cable','Network interface card','A router forwards packets between networks.'],
+['Which protocol is commonly used to send email between mail servers?','SMTP','IMAP','HTTPS','FTP','SMTP is used for sending email. IMAP is used to access mail held on a server.'],
+['What does DNS do when you visit a website?','Looks up an IP address for the domain name','Assigns a new MAC address','Increases wireless signal strength','Compresses the website images','DNS resolves domain names to records such as IP addresses.'],
+['What does network bandwidth describe?','The maximum rate at which data can be transferred','The time taken for a packet to reach its destination','The physical length of every cable','The number of addresses in a web page','Bandwidth is a capacity measured as a rate. Latency is delay.'],
+['What is a benefit of dividing network communication into layers?','One layer can change while keeping its interfaces to other layers consistent','Every device must use identical hardware','Encryption becomes unnecessary','Packets always arrive in the order sent','Layers have separate responsibilities and communicate through defined interfaces.']],
+'1.4':[
+['A fake school email asks pupils to enter their password on a lookalike website. What is this?','Phishing','Fragmentation','Lossless compression','Load balancing','Phishing impersonates a trusted source to trick someone into sharing information or taking an action.'],
+['Which measure restricts network traffic according to rules?','Firewall','Disk defragmenter','Compiler','Display driver','A firewall controls traffic according to configured rules.'],
+['Why should a pupil account have fewer permissions than an administrator account?','To limit what an ordinary account can access or change','To increase the monitor refresh rate','To remove the need to back up data','To prevent every phishing attempt','Access levels limit permissions to what the role needs.'],
+['What is malware?','Software designed to harm systems, misuse data or gain unauthorised access','Any software with a licence fee','A device that forwards packets','A tool for formatting disks','Malware is malicious software such as a virus or ransomware.'],
+['Which measure helps keep intercepted data confidential?','Encryption','File sorting','Automatic screen dimming','Using a shorter filename','Encryption transforms readable data into a form that requires the appropriate key to read.'],
+['Which measure helps protect an account when a password has been stolen?','Multi-factor authentication','A larger hard disk','A faster switch','Clearing the browser history','An additional factor can prevent a stolen password alone from granting access.']],
+'1.5':[
+['Which operating system function lets several programs share the CPU?','Processor scheduling','File compression','Source code translation','Packet encryption','The operating system allocates CPU time to running tasks.'],
+['What is the purpose of a device driver?','To let the operating system communicate with hardware','To sort files by filename','To convert images to text','To store application passwords','A driver provides the software interface to a hardware device.'],
+['Which utility can make a file occupy less storage space?','Compression utility','File explorer','Text editor','Process scheduler','Compression uses a more compact representation of data.'],
+['What does disk defragmentation do on a magnetic hard drive?','Rearranges parts of files so they are stored together where possible','Deletes all backups','Increases the physical disk capacity','Encrypts the whole drive','Keeping file fragments together can reduce mechanical head movement.'],
+['Which operating system feature lets users organise files into folders?','File management','Peripheral control','Processor scheduling','Memory management','File management covers naming, organising and accessing files and folders.']],
+'1.6':[
+['Which UK law specifically covers unauthorised access to computer material?','Computer Misuse Act 1990','Copyright, Designs and Patents Act 1988','Data Protection Act 2018','Equality Act 2010','The Computer Misuse Act covers offences including unauthorised access to computer material.'],
+['Which action best reflects data minimisation?','Collect only the personal data needed for the stated purpose','Keep every record indefinitely','Make all personal records public','Ask for optional details without a purpose','Data minimisation means keeping personal data adequate, relevant and limited to what is necessary.'],
+['Which action is most likely to reduce electronic waste?','Repair working devices and replace only failed components','Replace all devices annually','Dispose of batteries in general waste','Buy a second device for every pupil regardless of need','Repair and reuse can extend a device’s life and reduce discarded equipment.'],
+['What is a defining feature of open-source software?','Its licence gives users access to the source code and rights to modify it','It can never be sold','It has no copyright','Its source code is hidden from everyone','Open-source licensing makes source code available and permits modification under licence terms.'],
+['A homework app assumes every pupil has reliable broadband. Which issue is most directly raised?','The digital divide','Lossy compression','Clock skew','Processor bottlenecks','Unequal access to devices or connectivity can prevent some pupils from participating.']],
+'2.1':[
+['What must be true before applying binary search?','The items must be sorted','The list must have an even length','All values must be unique','The items must be stored in a stack','Binary search rules out one half based on the ordering of the items.'],
+['What does a linear search do?','Checks items one at a time until it finds the target or runs out of items','Always starts at the middle','Sorts items before comparing them','Checks only the first and last item','Linear search can check each item in order and can work on unsorted data.'],
+['Which description fits merge sort?','Split into smaller lists, then merge sorted lists together','Repeatedly swap adjacent items when out of order','Find the target by halving a sorted list','Insert each item immediately into a random position','Merge sort divides the list, then combines sorted parts in order.'],
+['Which computational thinking technique removes irrelevant detail?','Abstraction','Decomposition','Iteration','Validation','Abstraction focuses on the details needed to solve the problem.'],
+['In an ascending bubble sort, what happens when an adjacent pair is 9 followed by 3?','They swap places','Both are removed','Only 9 is moved to the start','The whole list is split in half','Bubble sort exchanges adjacent items that are in the wrong order.'],
+['Which flowchart shape typically represents a decision?','Diamond','Rectangle','Parallelogram','Oval','The diamond represents a test with alternative paths.']],
+'2.2':[
+['What is the result of 17 MOD 5?','2','3','5','12','MOD gives the remainder after integer division.'],
+['Which data type is most suitable for a telephone number such as 02912345678?','String','Integer','Boolean','Real','A string preserves the leading zero and allows formatting.'],
+['Which structure is most appropriate when a block should execute exactly six times?','Count-controlled iteration','Selection','Sequence alone','A condition-controlled loop with no counter','The number of repetitions is known, so a count-controlled loop fits.'],
+['What is the purpose of a parameter?','To let a subprogram receive a value when called','To permanently disable a subprogram','To replace all local variables','To force a program to output to a file','A parameter names an input a subprogram can receive from a caller.'],
+['In Python, what is printed by print([4, 7, 9][1])?','7','4','9','1','Python list indexes start at 0, so index 1 is the second item.'],
+['Which SQL keyword specifies the table to read in a SELECT query?','FROM','WHERE','AND','ORDER BY','FROM names the source table. WHERE filters the rows.']],
+'2.3':[
+['A program accepts ages from 11 through 16 inclusive. Which pair tests the two valid boundaries?','11 and 16','10 and 17','12 and 15','0 and 100','The lowest and highest accepted values are valid boundary data.'],
+['Which check ensures a required name field has been filled in?','Presence check','Range check','Length check for exactly six characters','Type check for an integer','A presence check rejects an empty required value.'],
+['A program runs but calculates area as length + width. What type of error is this?','Logic error','Syntax error','Translation error caused by a missing bracket','Hardware error','The program runs, but the incorrect algorithm gives the wrong result.'],
+['Which practice most directly helps a programmer maintain code later?','Use meaningful names and comments where needed','Give every variable a single-letter name','Write the whole program on one line','Remove every subprogram','Meaningful identifiers and relevant comments make intent easier to understand.'],
+['When is iterative testing performed?','Throughout development as the program is built and revised','Only once after the program is complete','Only before any code exists','Only after users have stopped using the program','Iterative testing checks changes as development progresses.']],
+'2.4':[
+['When does an AND gate output 1?','When both inputs are 1','When at least one input is 1','When both inputs are 0','When the two inputs differ','AND requires both inputs to be true.'],
+['What is the output of NOT 1?','0','1','2','It depends on a second input','NOT inverts its single input.'],
+['How many rows are required for a complete truth table with three binary inputs?','8','3','6','9','Each input has two possibilities, giving 2 × 2 × 2 combinations.'],
+['Which expression is true when either A or B is true, including when both are true?','A OR B','A AND B','NOT A','NOT B','OR is inclusive and is true when at least one input is true.'],
+['If A = 1, B = 0 and C = 0, what is (A AND B) OR C?','0','1','2','Undefined','A AND B evaluates to 0, then 0 OR 0 also evaluates to 0.']],
+'2.5':[
+['What does a compiler do?','Translates a program before the translated code is run','Executes the source one statement at a time without compiling the complete program first','Adds comments to every variable','Checks only the first line of code','A compiler translates the program before execution of its translated form.'],
+['Which is an advantage of a high-level language?','It is generally easier for people to read and write','It always executes faster than machine code','The CPU directly executes its source text','Every statement corresponds to exactly one processor instruction','High-level languages use abstractions that make programs easier to express.'],
+['Which IDE feature helps locate a missing bracket?','Error diagnostics','A colour picker','File compression','An image viewer','Error diagnostics help identify and locate problems in source code.'],
+['What does an IDE’s run-time environment allow you to do?','Execute the program and observe its behaviour','Recover from physical damage to storage','Create user accounts for a network','Change the instruction set of the CPU','A run-time environment supplies what the program needs to run while it is being developed.'],
+['What distinguishes machine code?','Its instructions can be executed directly by the relevant processor','It is written primarily for humans to read','It runs unchanged on all processor instruction sets','It contains only comments','Machine instructions are encoded for a particular instruction set.']]
+};
+for (const n of [13,19,26,37,42,53,58,69,75,86,93,105]) {
+ const binary = x => x.toString(2).padStart(8,'0');
+ raw['1.2'].push([`Which 8-bit binary value represents denary ${n}?`,binary(n),binary(n+1),binary(n-2),binary(n+4),`${binary(n)} represents ${n} when you add the place values of the 1 bits.`]);
+}
+const bank = Object.entries(raw).flatMap(([topic, rows]) => rows.map(([prompt,answer,...rest]) => ({topic,prompt,answer,explanation:rest.pop(),options:[answer,...rest]})));
+const ships = [['Carrier',5],['Cruiser',4],['Frigate',3],['Scout',2]];
+const size=7;
+const defaultNames=['Orcas','Mantas','Sharks','Barracudas'];
+const app=document.querySelector('#app');
+const reset=document.querySelector('#reset');
+const full=document.querySelector('#full');
+const theme=document.querySelector('#theme');
+const themeKey='code-fleet-theme';
+function applyTheme(dark){
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ theme.setAttribute('aria-pressed',String(dark));
+}
+try{applyTheme(localStorage.getItem(themeKey)==='dark');}
+catch{applyTheme(false);}
+theme.addEventListener('click',()=>{
+ const dark=document.documentElement.dataset.theme!=='dark';
+ applyTheme(dark);
+ try{localStorage.setItem(themeKey,dark?'dark':'light');}catch{}
+});
+const allTopics=Object.keys(topics);
+let names=[...defaultNames], count=2, selected=new Set(allTopics);
+let teams=[], current=0, phase='setup', vertical=false, pool=[], seen=new Set(), question, pick='', report='', notice='', turn=0, targetChoice=-1;
+const escapeHTML = value => String(value).replace(/[&<>"']/g, char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+const nameOf=i=>escapeHTML(teams[i].name);
+const shuffle=list=>{
+ const copy=[...list];
+ for(let i=copy.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[copy[i],copy[j]]=[copy[j],copy[i]];}
+ return copy;
+};
+const coordinate=index=>String.fromCharCode(65+index%size)+(Math.floor(index/size)+1);
+const sunk=(team,ship)=>ship.every(cell=>team.shots.has(cell));
+const afloat=team=>team.ships.filter(ship=>!sunk(team,ship)).length;
+function placement(team,start,length,down){
+ const row=Math.floor(start/size), col=start%size;
+ if((down?row:col)+length>size)return [];
+ const cells=Array.from({length},(_,i)=>start+i*(down?size:1));
+ return team.ships.some(ship=>ship.some(cell=>cells.includes(cell)))?[]:cells;
+}
+function randomFleet(team){
+ team.ships=[];
+ for(const [, length] of ships){
+  const candidates=Array.from({length:size*size*2},(_,i)=>placement(team,Math.floor(i/2),length,Boolean(i%2))).filter(cells=>cells.length);
+  if(!candidates.length){randomFleet(team);return;}
+  team.ships.push(candidates[Math.floor(Math.random()*candidates.length)]);
+ }
+}
+function newQuestion(){
+ const eligible=bank.filter(q=>selected.has(q.topic));
+ pool=pool.filter(q=>selected.has(q.topic));
+ if(!pool.length){
+  let unused=eligible.filter(q=>!seen.has(q));
+  if(!unused.length){eligible.forEach(q=>seen.delete(q));unused=eligible;}
+  pool=shuffle(unused);
+  if(pool.length>1 && pool.at(-1)===question)pool.unshift(pool.pop());
+ }
+ question=pool.pop();
+ seen.add(question);
+ question.shuffled=shuffle(question.options);
+ pick='';targetChoice=-1;turn++;phase='question';
+}
+function start(auto){
+ teams=names.slice(0,count).map((name,i)=>({name:name.trim()||defaultNames[i],ships:[],shots:new Set()}));
+ current=0;vertical=false;pool=[];seen=new Set();question=null;turn=0;report='';notice='';
+ if(auto){teams.forEach(randomFleet);newQuestion();}else phase='handoff';
+ render(true);
+}
+function nextTurn(){
+ do{current=(current+1)%teams.length;}while(!afloat(teams[current]));
+ newQuestion();render(true);
+}
+let impact = null;
+function fire(target,index){
+ if(phase!=='fire'||target===current||!teams[target]||!afloat(teams[target])||teams[target].shots.has(index))return;
+ const team=teams[target];
+ team.shots.add(index);
+ impact = {target,index};
+ const vessel=team.ships.findIndex(ship=>ship.includes(index));
+ let result='Miss.';
+ if(vessel>=0)result=sunk(team,team.ships[vessel])?`${ships[vessel][0]} sunk!`:'Hit!';
+ report=`${teams[current].name} fired at ${team.name}, ${coordinate(index)}. ${result}`;
+ if(!afloat(team))report+=` ${team.name} eliminated.`;
+ phase=teams.filter(afloat).length===1?'win':'result';
+ render(true);
+}
+function grid(team,mode,target=-1,enabled=false){
+ const items=['<span></span>'];
+ for(let col=0;col<size;col++)items.push(`<span class="coord">${String.fromCharCode(65+col)}</span>`);
+ for(let row=0;row<size;row++){
+  items.push(`<span class="coord">${row+1}</span>`);
+  for(let col=0;col<size;col++){
+   const cell=row*size+col;
+   const fired=team.shots.has(cell);
+   const vessel=(fired||mode==='place')?team.ships.find(ship=>ship.includes(cell)):undefined;
+   const state=fired?(vessel?(sunk(team,vessel)?'sunk':'hit'):'miss'):(vessel?'ship':'');
+   const symbol={hit:'🔥',miss:'✕',sunk:'◆',ship:'■'}[state]||'';
+   const marker=symbol?`<span class="shot-icon" aria-hidden="true">${symbol}</span>`:'';
+   const effect=impact?.target===target&&impact.index===cell?' impact':'';
+   const label=`${coordinate(cell)}${state?' '+state:''}`;
+   const action=enabled&&(mode==='place'||!fired);
+   items.push(action?`<button class="cell ${state}" data-cell="${cell}" data-target="${target}" aria-label="${label}" title="${label}">${marker}</button>`:`<span class="cell ${state}${effect}" role="img" aria-label="${label}" title="${label}">${marker}</span>`);
+  }
+ }
+ return `<div class="grid" role="group" aria-label="${escapeHTML(team.name)} board">${items.join('')}</div>`;
+}
+function topicControls(){
+ return `<div class="bar"><button data-action="paper1">Paper 1</button><button data-action="paper2">Paper 2</button><button data-action="all">All topics</button></div><div class="topics">${Object.entries(topics).map(([id,title])=>`<label class="topic"><input type="checkbox" data-topic="${id}" ${selected.has(id)?'checked':''}><span><strong>${id}</strong> ${title}</span></label>`).join('')}</div><p class="muted focus" id="bank-count">${bank.filter(q=>selected.has(q.topic)).length} questions selected</p>`;
+}
+function setupView(){
+ return `<h1>Set up a game</h1><p class="muted setup-intro">Answer a GCSE Computer Science question correctly to earn a shot. The last fleet afloat wins.</p><div class="layout"><section class="panel"><h2>Teams</h2><label>Number of teams <select id="count">${[2,3,4].map(n=>`<option ${count===n?'selected':''}>${n}</option>`).join('')}</select></label><div class="focus">${names.slice(0,count).map((n,i)=>`<label>Team ${i+1}<input type="text" maxlength="24" data-name="${i}" value="${escapeHTML(n)}"></label>`).join('')}</div><div class="bar"><button class="primary" data-action="manual">Place ships</button><button data-action="auto">Auto-place and play</button></div><p class="muted compact">Four ships per team, on a 7 × 7 grid. For manual placement, blank the projector while each team sets its fleet.</p><p id="notice" class="message" role="status"></p></section><section class="panel"><h2>Question topics</h2>${topicControls()}</section></div>`;
+}
+function placementView(){
+ const team=teams[current], step=team.ships.length;
+ if(phase==='handoff')return `<section class="panel privacy"><h1>${nameOf(current)} · place your fleet</h1><p>Blank the projector before showing this board. Only this team should see its placement.</p><button class="primary" data-action="reveal">Show placement board</button></section>`;
+ if(phase==='ready')return '<section class="panel privacy"><h1>Fleets ready</h1><p>All boards are hidden. You can turn the projector back on.</p><button class="primary" data-action="launch">Start game</button></section>';
+ return `<section class="panel"><h1>${nameOf(current)} · fleet setup</h1><div class="fleetstrip">${ships.map(([name,len],i)=>`<span class="${i<step?'placed':''}">${name} · ${len} ${i<step?'✓':''}</span>`).join('')}</div><div class="bar"><button data-action="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-action="undo" ${step?'':'disabled'}>Undo ship</button><button data-action="random">Randomise this fleet</button><button class="primary" data-action="lock" ${step===4?'':'disabled'}>Lock and hide fleet</button></div><p class="message" id="notice" role="status">${escapeHTML(notice||(step<4?`Place the ${ships[step][0]} (${ships[step][1]} squares). Ships extend ${vertical?'down':'right'} from your chosen square.`:'Fleet complete. Lock it to hide the board.'))}</p><div class="setupgrid">${grid(team,'place',-1,step<4)}</div></section>`;
+}
+function playView(){
+ const live=phase==='question', canFire=phase==='fire';
+ const renderedBoards=teams.map((team,i)=>`<section class="board ${canFire&&i===targetChoice?'target':''} ${afloat(team)?'':'out'}"><div class="round-title"><h3>${nameOf(i)}${i===current?' · current turn':''}</h3><small>${afloat(team)?`${afloat(team)}/4 afloat`:'Eliminated'}</small></div>${grid(team,'play',i,canFire&&i===targetChoice)}</section>`).join('');
+ let content='';
+ if(phase==='win')content=`<span class="tag">GAME OVER</span><h1>${nameOf(current)} win!</h1><p>${escapeHTML(report)}</p><button class="primary" data-action="reset">Play again</button>`;
+ else {
+  const title=live?`${nameOf(current)} · question`:canFire?`${nameOf(current)} · choose a target`:phase==='wrong'?'No shot this turn':escapeHTML(report);
+  content=`<div class="round-title"><span class="tag">TURN ${turn} · ${question.topic} ${topics[question.topic]}</span></div><h1>${title}</h1>`;
+  if(live||phase==='wrong')content+=`<h2 class="question">${escapeHTML(question.prompt)}</h2><div class="answers">${question.shuffled.map((answer,i)=>`<button data-answer="${i}" ${live?'':'disabled'} class="${!live&&answer===question.answer?'good':!live&&answer===pick?'bad':''}"><strong>${'ABCD'[i]}.</strong> ${escapeHTML(answer)}</button>`).join('')}</div>`;
+  if(!live&&phase!=='result')content+=`<div class="feedback" role="status"><strong>${canFire?'Correct.':'Correct answer: '+escapeHTML(question.answer)+'.'}</strong> ${escapeHTML(question.explanation)}</div>`;
+  if(canFire)content+=`<div class="bar"><label>Opposition team <select id="target"><option value="-1">Choose a team</option>${teams.map((t,i)=>i!==current&&afloat(t)?`<option value="${i}" ${i===targetChoice?'selected':''}>${nameOf(i)}</option>`:'').join('')}</select></label><span class="muted">${targetChoice>=0?'Select an unplayed square on the highlighted board.':'Select an opposition team to activate its board.'}</span></div>`;
+  if(phase==='wrong'||phase==='result')content+='<div class="bar"><button class="primary" data-action="next">Next team</button></div>';
+ }
+ return `<section class="panel">${content}</section><p class="muted focus"><span aria-hidden="true">🔥</span> Hit &nbsp; <span class="legend-miss" aria-hidden="true">✕</span> Miss &nbsp; <span aria-hidden="true">◆</span> Sunk</p><div class="boards ${teams.length>2?'four':''}" style="--teams:${teams.length}">${renderedBoards}</div>${phase!=='win'?'<details class="panel focus"><summary>Teacher · change topics for upcoming turns</summary>'+topicControls()+'</details>':''}`;
+}
+function render(focus=false){
+ reset.hidden=phase==='setup';
+ app.innerHTML=phase==='setup'?setupView():['handoff','place','ready'].includes(phase)?placementView():playView();
+ impact=null;
+ if(focus){const title=app.querySelector('h1');title.tabIndex=-1;title.focus();}
+}
+function clearPreview(){app.querySelectorAll('.preview,.blocked').forEach(cell=>cell.classList.remove('preview','blocked'));}
+function preview(button){
+ clearPreview();
+ if(phase!=='place'||!button)return;
+ const team=teams[current],step=team.ships.length;
+ if(step===ships.length)return;
+ const cells=placement(team,Number(button.dataset.cell),ships[step][1],vertical);
+ if(!cells.length)button.classList.add('blocked');
+ cells.forEach(cell=>app.querySelector(`[data-cell="${cell}"]`).classList.add('preview'));
+}
+function changeTopics(next){
+ if(!next.size && phase!=='setup')return false;
+ selected=next;pool=[];
+ return true;
+}
+app.addEventListener('input',event=>{
+ const field=event.target;
+ if(field.matches('[data-name]'))names[Number(field.dataset.name)]=field.value;
+});
+app.addEventListener('change',event=>{
+ const field=event.target;
+ if(field.id==='count'){count=Number(field.value);render();app.querySelector('#count').focus();}
+ if(field.id==='target'){targetChoice=Number(field.value);render();app.querySelector('#target').focus();}
+ if(field.matches('[data-topic]')){
+  const next=new Set(selected);
+  if(field.checked)next.add(field.dataset.topic);else next.delete(field.dataset.topic);
+  if(changeTopics(next)){
+   const total=bank.filter(q=>selected.has(q.topic)).length;
+   app.querySelector('#bank-count').textContent=`${total} questions selected`;
+   if(phase==='setup')app.querySelector('#notice').textContent='';
+  }else{
+   field.checked=true;
+   app.querySelector('#bank-count').textContent='Keep at least one topic selected.';
+  }
+ }
+});
+app.addEventListener('mouseover',event=>{const button=event.target.closest('button[data-cell]');if(button)preview(button);});
+app.addEventListener('mouseout',event=>{if(event.target.closest('button[data-cell]'))clearPreview();});
+app.addEventListener('focusin',event=>{if(event.target.matches('button[data-cell]'))preview(event.target);});
+app.addEventListener('focusout',clearPreview);
+function restart(){if(phase==='win'||window.confirm('Start a new game and clear the current match?')){phase='setup';render(true);}}
+reset.addEventListener('click',restart);
+full.addEventListener('click',async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
+ catch{full.textContent='Use browser full screen';}
+});
+document.addEventListener('fullscreenchange',()=>full.textContent=document.fullscreenElement?'Exit full screen':'Full screen');
+app.addEventListener('click',event=>{
+ const button=event.target.closest('button');
+ if(!button)return;
+ const {action,cell,target,answer}=button.dataset;
+ if(action==='reset'){restart();return;}
+ if(['all','paper1','paper2'].includes(action)){
+  changeTopics(new Set(allTopics.filter(t=>action==='all'||t.startsWith(action.at(-1)))));
+  const opened=app.querySelector('details')?.open;render();if(opened)app.querySelector('details').open=true;
+  app.querySelector(`[data-action="${action}"]`).focus();return;
+ }
+ if(action==='auto'||action==='manual'){
+  if(selected.size)start(action==='auto');else app.querySelector('#notice').textContent='Select at least one topic.';
+  return;
+ }
+ if(action==='reveal'){phase='place';render(true);return;}
+ if(action==='launch'){newQuestion();render(true);return;}
+ if(action==='next'){nextTurn();return;}
+ if(answer!==undefined&&phase==='question'){
+  pick=question.shuffled[Number(answer)];
+  phase=pick===question.answer?'fire':'wrong';
+  const opponents=teams.map((_,i)=>i).filter(i=>i!==current&&afloat(teams[i]));
+  if(phase==='fire'&&opponents.length===1)targetChoice=opponents[0];
+  render(true);return;
+ }
+ if(cell!==undefined&&phase==='fire'&&Number(target)===targetChoice){fire(Number(target),Number(cell));return;}
+ if(phase!=='place')return;
+ const team=teams[current];
+ if(action==='rotate')vertical=!vertical;
+ if(action==='undo')team.ships.pop();
+ if(action==='random')randomFleet(team);
+ if(action==='lock'&&team.ships.length===4){
+  current++;
+  if(current===teams.length){current=0;phase='ready';}else phase='handoff';
+  vertical=false;notice='';render(true);return;
+ }
+ if(cell!==undefined){
+  if(team.ships.length===4)return;
+  const cells=placement(team,Number(cell),ships[team.ships.length][1],vertical);
+  if(!cells.length){notice='That ship would overlap or extend past the board. Try another square.';app.querySelector('#notice').textContent=notice;return;}
+  team.ships.push(cells);
+ }
+ notice='';render();
+ if(cell!==undefined){
+  const next=team.ships.length===4?app.querySelector('[data-action="lock"]'):app.querySelector(`[data-cell="${cell}"]`);
+  next?.focus();
+ }else if(action)app.querySelector(`[data-action="${action}"]`)?.focus();
+});
+render();
+</script>
+</html>
