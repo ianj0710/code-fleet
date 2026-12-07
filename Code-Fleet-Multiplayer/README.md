@@ -47,3 +47,12 @@ A win earns 5 × the round number. A completed loss earns 3 points. The league t
 The bank contains 336 original multiple-choice questions, including calculation and code-trace variants. A pupil’s earlier tournament questions are deprioritised while unseen questions are available for the selected topics.
 
 For this release, update `worker.js`, `questions.js`, `public/game.js`, `public/style.css` and `public/offline.html` in GitHub. Use a new room to start a tournament.
+
+
+## Course selection
+
+Choose OCR GCSE Computer Science, Eduqas GCSE Business or Pearson Edexcel GCSE Business on the home screen before creating a room. Then select topics and the game mode. Edexcel has Theme 1 and Theme 2 shortcuts, and Eduqas is organised by its six subject areas. The room code determines the course for every pupil who joins.
+
+The Business courses use 40 original starter questions mapped to the two specifications. The offline game still uses OCR Computer Science.
+
+Deploy the full updated package together, including `business-questions.js` and the updated `public/topics.js`.

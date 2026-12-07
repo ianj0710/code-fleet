@@ -68,3 +68,21 @@ tbody th{overflow-wrap:anywhere;max-width:22ch}
 .bracket-player{padding:3px 0}
 .bracket-player + .bracket-player,.bracket-result{border-top:1px solid var(--line)}
 .bracket-result{padding-top:5px}
+
+.course-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 155px),1fr));
+  gap:12px;
+}
+.course-card {
+  display:grid;
+  grid-template-rows:1fr auto;
+  gap:12px;
+  padding:16px;
+  min-height:112px;
+  text-align:left;
+  background:var(--wash);
+  border-top:4px solid var(--accent);
+}
+.course-card span {color:var(--sub);font-size:.88rem}
+#course-label:not(:empty) {margin-inline-start:.65rem}

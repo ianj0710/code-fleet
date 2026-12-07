@@ -1,13 +1,14 @@
-import { topics } from './topics.js';
+import {courses} from './topics.js';
 
 const app=document.querySelector('#app'), status=document.querySelector('#status');
+const courseLabel=document.querySelector('#course-label');
 const theme=document.querySelector('#theme'), leave=document.querySelector('#leave');
 const safe=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const key='code-fleet-session';
 const storageFor=name=>name===key?sessionStorage:localStorage;
 const read=key=>{try{return storageFor(key).getItem(key);}catch{return null;}};
 const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)storage.removeItem(key);else storage.setItem(key,value);}catch{}};
-let session=null;
+let session=null, selectedCourse=null;
 try{session=JSON.parse(read(key));}catch{}
 let clockOffset=0;
 let view=null,last='',busy=false,placements=[],vertical=false;
@@ -66,9 +67,31 @@ async function run(action,extra){
   } finally {busy=false;}
   if(retryState) await run('state');
 }
+function courseSetup(){
+  if (!selectedCourse) {
+    const cards=Object.entries(courses).map(([id,course])=>
+      `<button type="button" class="course-card" data-course="${id}"><strong>${course.title}</strong><span>${course.board}</span></button>`
+    ).join('');
+    return `<section class="panel course-picker"><h2>Choose a course</h2><p class="muted">Teachers, select a course to set up a room.</p><div class="course-grid">${cards}</div></section>`;
+  }
+  const {title,board,topics,filters}=courses[selectedCourse];
+  const groups=Object.entries(topics).map(([id,label])=>
+    `<label class="topic"><input type="checkbox" name="topics" value="${id}" checked> <span><strong>${id}</strong> ${label}</span></label>`
+  ).join('');
+  const shortcuts=Object.entries(filters).map(([prefix,label])=>
+    `<button type="button" data-filter="${prefix}">${label}</button>`
+  ).join('');
+  return `<form class="panel" id="create">
+    <div class="bar topbar"><h2 tabindex="-1" id="course-heading">${title} · ${board}</h2><button type="button" data-change-course>Change course</button></div>
+    <label class="field">Game mode <select name="mode"><option value="single">Single round</option><option value="tournament">Tournament</option></select></label>
+    <p>Select the topics for every match.</p>
+    <div class="bar">${shortcuts}<button type="button" data-filter="all">All topics</button></div>
+    <div class="topics">${groups}</div><div class="bar"><button class="primary">Create room</button></div>
+  </form>`;
+}
 function welcome(){
-  const groups=Object.entries(topics).map(([id,title])=>`<label class="topic"><input type="checkbox" name="topics" value="${id}" checked> <span><strong>${id}</strong> ${title}</span></label>`).join('');
-  return `<h1>Classroom multiplayer</h1><p class="muted setup-intro">Answer a question correctly to earn a shot. Each pupil plays a private 1v1 match.</p><div class="layout"><form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Nickname<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form><form class="panel" id="create"><h2>Teacher · create a room</h2><label class="field">Game mode <select name="mode"><option value="single">Single round</option><option value="tournament">Tournament</option></select></label><p>Select the topics for every match.</p><div class="bar"><button type="button" data-filter="1">Paper 1</button><button type="button" data-filter="2">Paper 2</button><button type="button" data-filter="all">All topics</button></div><div class="topics">${groups}</div><div class="bar"><button class="primary">Create room</button></div></form></div>`;
+  const join=`<form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Nickname<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form>`;
+  return `<h1>Classroom multiplayer</h1><p class="muted setup-intro">Answer a question correctly to earn a shot.</p><div class="layout">${join}${invite ? '' : courseSetup()}</div>`;
 }
 function matchLabel(match){
   if(match.bye) return 'Advances · computer practice';
@@ -160,6 +183,8 @@ function render(){
   const focused=document.activeElement;
   const id=focused?.dataset.do, cell=focused?.dataset.cell??'', choice=focused?.dataset.choice??'';
   leave.hidden=!session;
+  const course=view?.course ?? selectedCourse;
+  courseLabel.textContent=course ? courses[course].board : '';
   app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
   updateTimer();
   if(id){
@@ -171,12 +196,20 @@ function render(){
 app.addEventListener('submit',event=>{
   event.preventDefault();
   const data=new FormData(event.target);
-  if(event.target.id==='create')run('create',{topics:data.getAll('topics'),tournament:data.get('mode')==='tournament'});
+  if(event.target.id==='create')run('create',{course:selectedCourse,topics:data.getAll('topics'),tournament:data.get('mode')==='tournament'});
   if(event.target.id==='join')run('join',{code:data.get('code').trim().toUpperCase(),name:data.get('nickname')});
 });
 app.addEventListener('click',async event=>{
   const button=event.target.closest('button');
   if(!button||busy)return;
+  if (button.dataset.course || button.hasAttribute('data-change-course')) {
+    const joinFields = new FormData(app.querySelector('#join'));
+    selectedCourse = button.dataset.course ?? null;
+    render();
+    for (const [name,value] of joinFields) app.querySelector(`#join [name="${name}"]`).value=value;
+    app.querySelector(selectedCourse ? '#course-heading' : '[data-course]').focus();
+    return;
+  }
   if(button.dataset.filter){
     const filter=button.dataset.filter;
     app.querySelectorAll('[name=topics]').forEach(input=>input.checked=filter==='all'||input.value.startsWith(filter));

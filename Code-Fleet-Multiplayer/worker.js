@@ -1,4 +1,5 @@
-import { topics, bank } from './questions.js';
+import {bank} from './questions.js';
+import {courses, topicKey} from './public/topics.js';
 
 const lengths = [5, 4, 3, 2];
 const size = 7;
@@ -220,7 +221,7 @@ function finishRound(room) {
   beginRound(room,winners.map(id=>room.players.find(p=>p.id===id)),previous);
 }
 function teacherView(room) {
-  const view={status:room.status,players:room.players.map(p=>p.name),matches:room.matches.map(matchSummary),tournament:room.tournament};
+  const view={course:room.course??'ocr',status:room.status,players:room.players.map(p=>p.name),matches:room.matches.map(matchSummary),tournament:room.tournament};
   if(!room.tournament || room.status==='lobby') return view;
   const rounds=room.history.map(r=>({number:r.number,matches:r.matches.map(({ids,winner,result,...publicMatch})=>({...publicMatch,winner:result}))}));
   if(room.status!=='complete') rounds.push({number:room.round,matches:view.matches});
@@ -229,12 +230,13 @@ function teacherView(room) {
     canAdvance:room.status==='playing'&&roundReady(room),final};
 }
 function playerView(room, player) {
+  const course = room.course ?? 'ocr';
   const match = room.matches.find(game=>game.ids.includes(player.id));
-  if (!match) return {status:room.status,count:room.players.length,name:player.name,champion:room.champion};
+  if (!match) return {course,status:room.status,count:room.players.length,name:player.name,champion:room.champion};
   const side = match.ids.indexOf(player.id), other = 1 - side;
   const own = match.fleets[side], enemy = match.fleets[other];
   const view = {
-    status:room.status,name:player.name,opponent:match.names[other],
+    course,status:room.status,name:player.name,opponent:match.names[other],
     round:room.round,lane:match.lane,practice:!scored(match),bye:match.bye,
     phase:match.phase,revision:match.revision,mine:match.turn===side,
     deadline:match.phase==='finished'?null:match.deadline,draft:match.phase==='placement'?match.drafts?.[side]??[]:undefined,
@@ -245,7 +247,8 @@ function playerView(room, player) {
   };
   if(match.phase==='question' && view.mine) {
     const {prompt,topic} = bank[match.question];
-    view.question={prompt,topic:`${topic} ${topics[topic]}`,options:match.options};
+    const id = topic.slice(topic.indexOf(':') + 1);
+    view.question={prompt,topic:`${id} ${courses[course].topics[id]}`,options:match.options};
   }
   return view;
 }
@@ -259,9 +262,13 @@ export class Room {
       let room=await storage.get('room');
       if (action==='create') {
         if (room) return fail('Code already in use.',409);
-        const allowed=Array.isArray(data.topics)?[...new Set(data.topics.filter(id=>typeof id==='string'&&Object.hasOwn(topics,id)))]:[];
+        const course = data.course ?? 'ocr';
+        if (typeof course !== 'string' || !Object.hasOwn(courses, course)) return fail('Choose a course.');
+        const {topics} = courses[course];
+        const selected = Array.isArray(data.topics) ? [...new Set(data.topics.filter(id=>typeof id==='string'&&Object.hasOwn(topics,id)))] : [];
+        const allowed = selected.map(id=>topicKey(course, id));
         if (!allowed.length) return fail('Select at least one topic.');
-        room={code:data.code,host:token(),topics:allowed,status:'lobby',players:[],matches:[],
+        room={code:data.code,host:token(),course,topics:allowed,status:'lobby',players:[],matches:[],
           tournament:data.tournament===true,history:[],expires:Date.now()+lifetime};
         await storage.setAlarm(room.expires);
         await storage.put('room',room);
