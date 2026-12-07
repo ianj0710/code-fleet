@@ -10,7 +10,7 @@
  --bg:#f4f6f8; --panel:#fff; --line:#ccd5de; --text:#182633; --sub:#4d6070;
  --accent:#20547b; --on-accent:#fff; --control:#fff; --wash:#eef3f7; --border:#9aaab8;
  --water:#eaf1f6; --water-line:#bacbd9; --ship:#3c6480;
- --hit-bg:#fff0dc; --sunk-bg:#f7e8ed; --sunk-ink:#8b2746; --miss:#ad2536;
+ --hit-bg:#fff0dc; --sunk-bg:#bd2434; --sunk-ink:#fff; --miss:#ad2536;
  --good:#e2f1e8; --bad:#fae8e9;
 }
 :root[data-theme="dark"] {
@@ -18,7 +18,7 @@
  --bg:#141b22; --panel:#1c2731; --line:#3c4c5b; --text:#edf2f6; --sub:#becbd6;
  --accent:#a4d2f3; --on-accent:#132532; --control:#263441; --wash:#23313d; --border:#657789;
  --water:#263a48; --water-line:#4a6172; --ship:#365f79;
- --hit-bg:#533324; --sunk-bg:#482936; --sunk-ink:#f6a7bd; --miss:#ff929c;
+ --hit-bg:#533324; --sunk-bg:#aa2031; --sunk-ink:#fff; --miss:#ff929c;
  --good:#254638; --bad:#59343d;
 }
 *{box-sizing:border-box}body{margin:0;background:var(--bg);min-height:100vh;color:var(--text);font:17px/1.45 system-ui,sans-serif}
@@ -26,17 +26,19 @@ header,main{max-width:1210px;margin:auto;padding:20px clamp(14px,4vw,42px)}heade
 
 .shot-icon{display:inline-block;font:800 clamp(.85rem,2vw,1.45rem)/1 system-ui,sans-serif;vertical-align:middle}
 .grid .shot-icon{display:block}
-.cell.sunk .shot-icon{font-size:clamp(.75rem,1.55vw,1.1rem)}
+.legend-sunk{display:inline-block;background:var(--sunk-bg);border-radius:3px;padding:0 3px}
+.cell.sunk .shot-icon{animation:flame-flicker .45s ease-in-out infinite alternate}
 .cell.impact{position:relative;z-index:1;animation:impact .48s ease-out}
 .cell.impact .shot-icon{animation:mark-in .36s ease-out}
-.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:mark-in .36s ease-out,flame-flicker .34s ease-in-out .36s 3 alternate}
+.cell.impact.hit .shot-icon{animation:mark-in .36s ease-out,flame-flicker .34s ease-in-out .36s 3 alternate}
+.cell.impact.sunk .shot-icon{animation:mark-in .36s ease-out,flame-flicker .45s ease-in-out .36s infinite alternate}
 .cell.impact.miss{--flash:var(--miss)}
 .cell.impact.hit,.cell.impact.sunk{--flash:#ffb65e}
 .legend-miss{color:var(--miss)}
 @keyframes impact{0%{box-shadow:0 0 0 0 var(--flash)}55%{box-shadow:0 0 0 4px var(--flash)}100%{box-shadow:0 0 0 9px transparent}}
 @keyframes mark-in{0%{opacity:0;transform:scale(.45)}65%{transform:scale(1.28)}100%{opacity:1;transform:scale(1)}}
 @keyframes flame-flicker{from{transform:scale(1);opacity:1}to{transform:scale(.91,1.13);opacity:.82}}
-@media(prefers-reduced-motion:reduce){.cell.impact,.cell.impact .shot-icon,.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:none}}
+@media(prefers-reduced-motion:reduce){.cell.sunk .shot-icon,.cell.impact,.cell.impact .shot-icon,.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:none}}
 header small{display:block;font-size:.8rem;font-weight:500}
 .toolbar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .toolbar button{font-size:.875rem}
@@ -133,7 +135,117 @@ for (const n of [13,19,26,37,42,53,58,69,75,86,93,105]) {
  const binary = x => x.toString(2).padStart(8,'0');
  raw['1.2'].push([`Which 8-bit binary value represents denary ${n}?`,binary(n),binary(n+1),binary(n-2),binary(n+4),`${binary(n)} represents ${n} when you add the place values of the 1 bits.`]);
 }
-const bank = Object.entries(raw).flatMap(([topic, rows]) => rows.map(([prompt,answer,...rest]) => ({topic,prompt,answer,explanation:rest.pop(),options:[answer,...rest]})));
+const readQuestions = source => Object.entries(source).flatMap(([topic, rows]) => rows.map(([prompt,answer,...rest]) => ({topic,prompt,answer,explanation:rest.pop(),options:[answer,...rest]})));
+const bank = readQuestions(raw);
+Object.values(raw).forEach(rows=>rows.length=0);
+// Original practice questions and generated calculation/trace variants.
+function extra(topic, prompt, answer, wrong, explanation) {
+ raw[topic].push([prompt,String(answer),...wrong.map(String),explanation]);
+}
+const flashcards = {
+ '1.1':[
+  ['Which CPU component coordinates the fetch–decode–execute cycle?','Control unit','ALU','SSD','Memory data register','The control unit decodes instructions and coordinates their execution.'],
+  ['Where is the result of an ALU calculation commonly held in a simple CPU model?','Accumulator','Program counter','Memory address register','ROM','The accumulator stores intermediate results from arithmetic or logic operations.'],
+  ['Which register holds data being transferred to or from main memory?','Memory data register','Memory address register','Program counter','Clock','The MDR stores the data. The MAR stores the address.'],
+  ['In a Von Neumann system, where are instructions and data held while in use?','In the same main memory','Only in separate CPU caches','Instructions in the ALU and data in ROM','Only in secondary storage','Von Neumann architecture uses a shared memory for instructions and data.'],
+  ['Why might adding cores offer little benefit to a particular task?','The task cannot be split into work that runs in parallel','A core cannot execute instructions','Adding cores always reduces cache size to zero','Extra cores replace main memory','Extra cores help when the work can be split across them.']],
+ '1.2':[
+  ['What does ROM commonly contain in a computer?','Instructions used to start up the device','Every open application','The contents of the clipboard','Temporary variables from a running game','ROM is non-volatile and is commonly used for firmware.'],
+  ['What is the smallest unit of binary data?','Bit','Byte','Nibble','Kilobyte','A bit holds one of two values.'],
+  ['Why is lossy compression unsuitable for a plain-text program file?','Discarded data could change the code','The file would necessarily become larger','It requires a magnetic disk','It cannot produce any output','Lost characters can change how the program works.']],
+ '1.3':[
+  ['Which device sends network frames to the appropriate port using MAC addresses?','Switch','Wireless antenna','Modem cable','Web server','A switch learns which MAC addresses are associated with its ports.'],
+  ['Which protocol is the secure counterpart to HTTP?','HTTPS','FTP','SMTP','POP','HTTPS protects HTTP traffic using encryption.'],
+  ['Where is a local area network normally used?','Within a limited area such as one school site','Across every network on the internet','Only between continents','Only to connect a keyboard to its host','A LAN covers a limited geographical area.'],
+  ['What is the role of a client in a client-server network?','Request a service from a server','Host every network service','Provide electricity to a router','Replace the DNS system','A client requests a resource or service, such as a file or web page.'],
+  ['Why might a mesh network keep working after a link fails?','Traffic can take alternative paths','All nodes shut down automatically','Every node is connected only to one switch','The network removes all addresses','Multiple connections can provide alternate routes.'],
+  ['What does a wireless access point let devices do?','Connect to a network over Wi-Fi','Store permanent backups','Translate source code','Produce their own IP protocol','A wireless access point connects Wi-Fi devices to a network.'],
+  ['What is an advantage of agreed network standards?','Equipment from different manufacturers can communicate','Every connection has identical speed','A network never needs security','All traffic travels by cable','Standards help independently made products interoperate.'],
+  ['What is meant by latency?','The delay in sending or receiving data','The total size of a file','The number of network cables','The maximum data transfer rate','Latency measures a delay, while bandwidth measures transfer capacity.']],
+ '1.4':[
+  ['What is the aim of a denial-of-service attack?','Make a service unavailable to legitimate users','Improve network speed','Provide a backup copy','Verify a user’s identity','Such attacks disrupt access to a service.'],
+  ['What usually distinguishes ransomware from other malware?','It demands payment after blocking access to files or systems','It checks data against a permitted range','It distributes legitimate operating system updates','It verifies messages came from a known sender','Ransomware typically prevents access and demands a ransom.'],
+  ['What is the purpose of anti-malware software?','Detect and deal with malicious software','Compress old files','Share bandwidth among users','Assign an IP address','Anti-malware software can detect, quarantine or remove threats.'],
+  ['Why should a school install security patches?','To fix known weaknesses in software','To increase screen resolution','To give all users administrator rights','To remove its need for passwords','Patches can correct vulnerabilities found in a system.'],
+  ['Which is the best example of authentication?','Proving your identity before access is granted','Making a copy of a file','Deleting a temporary file','Connecting a USB charger','Authentication verifies that a user is who they claim to be.'],
+  ['Why separate pupil and staff areas on a network?','To limit pupil access to files and services intended for staff','To turn all local networks into the internet','To make every device a server','To give pupil accounts more privileges','Separation and access controls restrict access to authorised users.'],
+  ['Which is social engineering?','Persuading someone to reveal private information','Reordering files on a hard disk','Converting a number to binary','Encrypting a legitimate backup','Social engineering manipulates people into disclosing information or doing something unsafe.'],
+  ['What helps recovery when original files have been corrupted?','A verified backup created before corruption','A new desktop background','A stronger screen lock by itself','Renaming the damaged files','A verified backup provides a copy that can be restored.']],
+ '1.5':[
+  ['What does memory management in an operating system do?','Allocate and track memory used by processes','Encrypt every file automatically','Test each program for logic errors','Convert all data to images','The operating system assigns memory to running programs and reclaims it.'],
+  ['What is the function of a graphical user interface?','Let users interact using visual controls such as menus','Schedule CPU time for background jobs','Move packets between networks','Manage the disk read head mechanically','A GUI provides visible controls for interaction.'],
+  ['What is a function of user management in an operating system?','Create accounts and manage their permissions','Perform arithmetic for the CPU','Compress sound files','Translate high-level code','User management controls accounts and their access.'],
+  ['Which task is a backup utility designed for?','Create copies that can be restored later','Render a game at a higher frame rate','Control input from a mouse','Translate a domain name','Backups enable recovery after file loss or damage.'],
+  ['What is the main purpose of an operating system?','Manage hardware and provide services for applications','Act as a word processor','Manufacture additional RAM','Replace the network switch','The OS manages system resources and supports applications.'],
+  ['What does encryption utility software do?','Transforms readable data so a key is needed to read it','Arranges blocks on a hard disk','Copies data into the CPU cache','Creates a new user interface','Encryption helps protect the confidentiality of data.']],
+ '1.6':[
+  ['Which issue arises when employees are expected to answer work messages late at night?','Work–life balance','Increased colour depth','Lower network latency','Reduced secondary storage capacity','Constant connectivity can affect work–life balance.'],
+  ['Which design choice helps users who cannot hear audio instructions?','Include captions with the instructions','Use only higher quality speakers','Remove the visual controls','Increase the sample rate','Captions provide a visual way to access spoken information.'],
+  ['Which is an environmental cost of running a data centre?','Electricity used by servers and cooling','Fewer clicks in a website menu','Wider choice of screen fonts','A reduction in password length','Servers and cooling equipment consume energy.'],
+  ['Which law primarily protects original software against unauthorised copying in the UK?','Copyright, Designs and Patents Act 1988','Computer Misuse Act 1990','Data Protection Act 2018','Road Traffic Act 1988','Copyright can protect original source code and restrict unauthorised reproduction.'],
+  ['What does a proprietary licence typically restrict?','Users’ rights to modify or redistribute the software','How fast the CPU runs','Which IP addresses a router sees','How an operating system allocates RAM','The licence defines what users can do with the software.'],
+  ['Which is an ethical concern with face recognition in public places?','People may be tracked without their knowledge','Files can use different extensions','Screens may use different resolutions','Processors may contain more than one core','Public identification and monitoring raise questions about privacy and consent.']],
+ '2.1':[
+  ['Which technique breaks a large problem into manageable parts?','Decomposition','Abstraction','Compression','Encryption','Decomposition divides a problem into smaller sub-problems.'],
+  ['Which sorting process inserts the next value into its correct position in a growing sorted section?','Insertion sort','Bubble sort','Merge sort','Linear search','Insertion sort builds a sorted section one item at a time.'],
+  ['Which flowchart shape is commonly used to show input or output?','Parallelogram','Diamond','Oval','Rectangle','A parallelogram typically represents input or output.']],
+ '2.2':[
+  ['What is a named value that should not change during execution?','Constant','Accumulator','Parameter list','Loop index','A constant represents a value that remains fixed.'],
+  ['Which structure selects one path based on a condition?','Selection','Sequence','Iteration','Concatenation','Selection uses a condition, such as an IF statement, to choose a path.'],
+  ['What is concatenation?','Joining strings end to end','Converting decimal to binary','Dividing one integer by another','Changing an item in an array to a Boolean','Concatenation combines strings into a longer string.'],
+  ['Which data type is appropriate for storing whether an order has been paid?','Boolean','Integer','Real','Character','A Boolean can represent true or false.']],
+ '2.3':[
+  ['Which term describes a missing colon at the end of a Python if statement?','Syntax error','Logic error','Hardware fault','Normal test result','A syntax error breaks the language’s grammar rules.'],
+  ['When is final testing carried out?','After development, on the completed program','Before any code is written','After each individual edit only','Only when code has been deleted','Final testing checks the finished product against its requirements.'],
+  ['What makes a program defensive?','It anticipates invalid input and handles it safely','It hides all error messages regardless of context','It elevates every user to administrator','It assumes every value entered is valid','Defensive design anticipates and handles problems.'],
+  ['What is the purpose of authentication in a checkout program?','Verify a user’s identity before granting account access','Confirm a price is greater than zero','Convert a postcode to upper case','Work out the total cost of an order','Authentication checks identity, while validation checks whether input is acceptable.']],
+ '2.4':[
+  ['What is the output of 0 OR 0?','0','1','2','Undefined','OR gives 1 only when one or both inputs are 1.'],
+  ['What is the output of 1 AND 0?','0','1','2','Undefined','AND gives 1 only when both inputs are 1.']],
+ '2.5':[
+  ['What does an interpreter typically do when it encounters an error?','Stops execution when it reaches the offending statement','Creates a standalone executable anyway','Rewrites the whole program automatically','Translates the whole program before executing any of it','An interpreter processes instructions as the program runs and can report errors when it reaches them.'],
+  ['Which statement describes a low-level language?','Its instructions are closely tied to the hardware','It always runs unchanged on any processor','Its statements are always written as complete English sentences','It is used only for web page styling','Low-level languages closely reflect the instruction set of a processor.'],
+  ['Which tool in an IDE is used primarily to write or revise source code?','Editor','Error diagnostics','Run-time environment','Disk defragmenter','The editor is the part of the IDE used to author source code.'],
+  ['Why is syntax highlighting useful?','It helps distinguish elements such as keywords, strings and comments','It makes every program logically correct','It generates backups of every disk sector','It makes processor instructions execute faster','Highlighting makes structure and language elements easier to recognise.'],
+  ['A team wants to ship an executable that can run without its source code. Which tool fits?','Compiler','Source code editor','File compression tool','Interpreter running directly from the source','A compiler can produce a translated executable for distribution.']]
+};
+for(const [topic,rows] of Object.entries(flashcards))raw[topic].push(...rows);
+
+for(let i=0;i<18;i++) {
+ const a=11+i*3, b=3+i%4, factor=2+i%3;
+ const n=32+i*11, hex=n.toString(16).toUpperCase();
+ const pixels=(10+i*5)*12, depth=2+i%4;
+ extra('1.1',`A CPU runs at ${i+2} GHz. How many clock cycles is that per second?`,`${i+2} billion`,[`${i+2} million`,`${i+2} thousand`,`${(i+2)*10} billion`],'One gigahertz is one billion cycles per second.');
+ extra('1.1',`CPU A and CPU B use the same design. A runs at ${(i+11)/10} GHz and B at ${(i+11)*factor/10} GHz. How many times as many clock cycles per second does B complete?`,factor,[factor+1,factor*10,1],'Divide B’s clock speed by A’s. Clock cycles are the quantity being compared.');
+ extra('1.2',`What denary value is hexadecimal ${hex}?`,n,[n+1,n-1,n+16],`Use hexadecimal place values. ${hex} represents ${n}.`);
+ extra('1.2',`Ignoring metadata, how many bits store a ${10+i*5} × 12 image with ${depth}-bit colour?`,pixels*depth,[pixels,pixels*depth*8,pixels*(depth+1)],'Multiply the number of pixels by the bits per pixel.');
+ extra('1.3',`On an ideal link of ${b} megabits per second, how many seconds does it take to send ${b*a} megabits?`,a,[a*b,a+1,a*8],'Divide the amount of data in megabits by the rate in megabits per second.');
+ const values=Array.from({length:7},(_,j)=>a+j*b);
+ extra('2.1',`A binary search starts on this sorted list: [${values.join(', ')}]. Which value does it compare first?`,values[3],[values[0],values[2],values[4]],'Binary search first checks the middle item.');
+ extra('2.1',`A linear search examines [${values.join(', ')}] from left to right. How many comparisons find ${values[2+i%4]}?`,3+i%4,[2+i%4,4+i%4,1],'Count the comparisons from the first item up to and including the target.');
+ extra('2.2',`In Python, what does this print?\nx = ${a}\nfor i in range(${b}):\n    x = x + ${factor}\nprint(x)`,a+b*factor,[a+(b-1)*factor,b*factor,a+b*factor+factor],'The loop runs the specified number of times and adds the same amount on each pass.');
+ // Use the computed values as the acceptance rule, with nearby distractors.
+ const high=a+8+i;
+ extra('2.3',`An integer input accepts ${a} to ${high}, inclusive. Which value tests exactly one below the lower boundary?`,a-1,[a,a+1,high+1],`${a-1} is the first integer below the minimum accepted value of ${a}.`);
+ extra('2.3',`A game accepts levels ${a} through ${high}, inclusive. Which pair checks the highest valid level and the first invalid level above it?`,`${high} and ${high+1}`,[`${a-1} and ${a}`,`${high-2} and ${high-1}`,`${high+1} and ${high+2}`],'Test the valid upper boundary and the next integer above it.');
+}
+const booleanTemplates=[
+ ['A AND (B OR C)',(a,b,c)=>a&&(b||c)],
+ ['(A OR B) AND C',(a,b,c)=>(a||b)&&c],
+ ['NOT (A AND B) OR C',(a,b,c)=>!(a&&b)||c],
+ ['A AND (NOT B OR C)',(a,b,c)=>a&&(!b||c)],
+ ['(A OR NOT B) AND C',(a,b,c)=>(a||!b)&&c],
+ ['NOT (A OR B) AND C',(a,b,c)=>!(a||b)&&c],
+ ['(A AND B) OR NOT C',(a,b,c)=>(a&&b)||!c]
+];
+for(const [expression,evaluate] of booleanTemplates) {
+ for(const [a,b,c] of [[0,0,1],[0,1,0],[1,0,1],[1,1,0]]) {
+  const output=Number(Boolean(evaluate(a,b,c)));
+  extra('2.4',`With A = ${a}, B = ${b}, C = ${c}, what is ${expression}?`,output,[1-output,'2','Undefined'],`Evaluate the brackets and NOT operations first, then the remaining AND or OR. The result is ${output}.`);
+ }
+}
+
+bank.push(...readQuestions(raw));
 const ships = [['Carrier',5],['Cruiser',4],['Frigate',3],['Scout',2]];
 const size=7;
 const defaultNames=['Orcas','Mantas','Sharks','Barracudas'];
@@ -228,7 +340,7 @@ function grid(team,mode,target=-1,enabled=false){
    const fired=team.shots.has(cell);
    const vessel=(fired||mode==='place')?team.ships.find(ship=>ship.includes(cell)):undefined;
    const state=fired?(vessel?(sunk(team,vessel)?'sunk':'hit'):'miss'):(vessel?'ship':'');
-   const symbol={hit:'🔥',miss:'✕',sunk:'◆',ship:'■'}[state]||'';
+   const symbol={hit:'🔥',miss:'✕',sunk:'🔥',ship:'■'}[state]||'';
    const marker=symbol?`<span class="shot-icon" aria-hidden="true">${symbol}</span>`:'';
    const effect=impact?.target===target&&impact.index===cell?' impact':'';
    const label=`${coordinate(cell)}${state?' '+state:''}`;

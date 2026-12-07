@@ -31,3 +31,19 @@ Deploy the whole project as a Worker. Its configuration includes the frontend an
 
 - [Deploy a Worker](https://developers.cloudflare.com/workers/get-started/guide/)
 - [Add a Worker custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+
+## Timed matches
+
+All pupils get 60 seconds to place their fleets once the teacher starts matches. At zero, ships already saved stay in place and the game fills the remaining spaces. Each question has its own 60-second timer. A correct answer starts a separate 60-second timer to fire. Letting either timer expire passes the turn.
+
+For an existing GitHub-connected deployment, upload the updated `worker.js`, `public/game.js` and `public/style.css` to the same paths in your repository and commit to the deployment branch. Cloudflare will build the update. Use a new room to try the timers.
+
+## Tournaments
+
+Choose **Tournament** when creating a room. Start with at least two pupils. Winners advance in the championship. Players eliminated from the championship continue in consolation matches. Consolation winners are paired together where numbers allow. The teacher advances the whole room after the pupil-versus-pupil matches finish. The final round includes the championship final and consolation matches.
+
+A win earns 5 × the round number. A completed loss earns 3 points. The league table ranks total points and pupils with equal points share a rank. The championship winner is shown separately. If a group has an odd number, the unpaired pupil plays the computer for practice and earns no league points. An unpaired championship pupil advances automatically. Practice games do not block the next round.
+
+The bank contains 336 original multiple-choice questions, including calculation and code-trace variants. A pupil’s earlier tournament questions are deprioritised while unseen questions are available for the selected topics.
+
+For this release, update `worker.js`, `questions.js`, `public/game.js`, `public/style.css` and `public/offline.html` in GitHub. Use a new room to start a tournament.

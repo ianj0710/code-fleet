@@ -2,6 +2,7 @@ import { topics, bank } from './questions.js';
 
 const lengths = [5, 4, 3, 2];
 const size = 7;
+const phaseLimit = 60_000;
 const lifetime = 8 * 60 * 60 * 1000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const reply = (data, status = 200) => Response.json(data, {
@@ -54,7 +55,7 @@ export default {
       }
       return fail('Could not generate a code. Try again.', 503);
     }
-    const route = url.pathname.match(/^\/api\/([A-HJ-NP-Z2-9]{7})\/(join|state|start|place|answer|fire|close)$/);
+    const route = url.pathname.match(/^\/api\/([A-HJ-NP-Z2-9]{7})\/(join|state|start|next|draft|place|answer|fire|close)$/);
     if (!route) return fail('Room not found.', 404);
     return env.ROOMS.getByName(route[1]).fetch('https://room/' + route[2], {method:'POST',body});
   }
@@ -65,23 +66,27 @@ function cellsFor(start, length, vertical) {
   if ((vertical ? Math.floor(start/size) : start%size) + length > size) return [];
   return Array.from({length}, (_,i) => start + i * (vertical ? size : 1));
 }
-function fleetFrom(placements) {
-  if (!Array.isArray(placements) || placements.length !== lengths.length) return null;
+function fleetFrom(placements, partial = false) {
+  if (!Array.isArray(placements) || placements.length > lengths.length ||
+      (!partial && placements.length !== lengths.length)) return null;
   const fleet = placements.map((ship,i) => typeof ship?.vertical === 'boolean'
     ? cellsFor(ship.start,lengths[i],ship.vertical) : []);
   const cells = fleet.flat();
   return fleet.every((ship,i) => ship.length === lengths[i]) && new Set(cells).size === cells.length ? fleet : null;
 }
-function randomFleet() {
-  const fleet = [];
-  for (const length of lengths) {
-    const options = Array.from({length:98},(_,i)=>cellsFor(Math.floor(i/2),length,Boolean(i%2)))
-      .filter(ship=>ship.length && ship.every(cell=>!fleet.flat().includes(cell)));
-    if (!options.length) return randomFleet();
-    fleet.push(options[randomInt(options.length)]);
+function completeFleet(fleet = []) {
+  if (fleet.length === lengths.length) return fleet;
+  const occupied = new Set(fleet.flat());
+  const length = lengths[fleet.length];
+  const options = Array.from({length:98},(_,i)=>cellsFor(Math.floor(i/2),length,Boolean(i%2)))
+    .filter(ship=>ship.length && ship.every(cell=>!occupied.has(cell)));
+  for (const ship of shuffle(options)) {
+    const completed = completeFleet([...fleet,ship]);
+    if (completed) return completed;
   }
-  return fleet;
+  return null;
 }
+function randomFleet() { return completeFleet(); }
 const sunk = (ship, shots) => ship.every(cell=>shots.includes(cell));
 function marks(fleet, shots) {
   return Object.fromEntries(shots.map(cell=>{
@@ -93,11 +98,15 @@ function nextQuestion(room, match) {
   const eligible = bank.map((q,i)=>room.topics.includes(q.topic)?i:-1).filter(i=>i>=0);
   let unused = eligible.filter(i=>!match.used.includes(i));
   if (!unused.length) { match.used = []; unused = eligible.filter(i=>i!==match.question); }
-  const deck = unused.length ? unused : eligible;
+  const pupil = room.tournament && room.players.find(p=>p.id===match.ids[match.turn]);
+  const fresh = pupil ? unused.filter(i=>!pupil.seen?.includes(i)) : unused;
+  const deck = fresh.length ? fresh : unused.length ? unused : eligible;
   match.question = deck[randomInt(deck.length)];
   match.used.push(match.question);
+  if (pupil && !pupil.seen?.includes(match.question)) (pupil.seen ??= []).push(match.question);
   match.options = shuffle(bank[match.question].options);
   match.phase = 'question';
+  match.deadline = Date.now() + phaseLimit;
 }
 function shoot(match, index) {
   const opponent = 1 - match.turn;
@@ -121,14 +130,114 @@ function advance(room,match) {
   }
   if (match.phase !== 'finished') nextQuestion(room,match);
 }
+function expire(room, match, now) {
+  if (match.phase === 'finished') return false;
+  if (!match.deadline) { match.deadline = now + phaseLimit; return true; }
+  if (now < match.deadline) return false;
+  match.impact = null;
+  if (match.phase === 'placement') {
+    match.fleets = match.fleets.map((fleet,side)=>fleet ?? completeFleet(fleetFrom(match.drafts?.[side] ?? [],true)));
+    match.note = 'Placement time expired. Remaining ships were placed automatically.';
+    advance(room,match);
+  } else {
+    match.note = match.phase === 'fire'
+      ? `${match.names[match.turn]} ran out of time to fire.`
+      : `${match.names[match.turn]} ran out of time to answer. Correct answer: ${bank[match.question].answer}.`;
+    match.turn = 1 - match.turn;
+    advance(room,match);
+  }
+  match.revision++;
+  return true;
+}
+function makeMatch(a,b,lane=null,bye=false) {
+  return {
+    ids:[a.id,b?.id??null],names:[a.name,b?.name??'Computer'],lane,bye,
+    fleets:[null,b?null:randomFleet()],shots:[[],[]],used:[],question:null,
+    phase:'placement',turn:b?randomInt(2):0,revision:0,note:'',impact:null,
+    drafts:[[],[]],deadline:Date.now()+phaseLimit
+  };
+}
+function pair(players,lane,byeId=null) {
+  const waiting = players.filter(p=>p.id!==byeId);
+  const matches = [];
+  for(let i=0;i<waiting.length;i+=2) matches.push(makeMatch(waiting[i],waiting[i+1],lane));
+  if(byeId) matches.push(makeMatch(players.find(p=>p.id===byeId),null,lane,true));
+  return matches;
+}
+const scored = match=>match.ids[1]!==null;
+const roundReady = room=>room.matches.filter(scored).every(m=>m.phase==='finished');
+function matchSummary(m) {
+  return {names:m.names,lane:m.lane,bye:m.bye,practice:!scored(m),phase:m.phase,
+    winner:m.phase==='finished'?m.names[m.winner]:null};
+}
+function standings(room) {
+  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0}]));
+  const tally = (matches,round)=>{
+    for (const m of matches) {
+      if (!scored(m) || m.phase!=='finished') continue;
+      m.ids.forEach((id,i)=>{
+        const entry=scores[id];
+        entry.played++;
+        if (i===m.winner) entry.wins++;
+        entry.points+=i===m.winner?round*5:3;
+      });
+    }
+  };
+  for (const previous of room.history) tally(previous.matches,previous.number);
+  if(room.status!=='complete') tally(room.matches,room.round);
+  return Object.values(scores).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name));
+}
+function beginRound(room, contenders, previous) {
+  let championshipBye=null;
+  if(contenders.length%2) {
+    const byeTotals = Object.fromEntries(contenders.map(p=>[p.id,0]));
+    for(const round of room.history) {
+      for(const match of round.matches) if(match.bye && Object.hasOwn(byeTotals,match.ids[0])) byeTotals[match.ids[0]]++;
+    }
+    championshipBye=shuffle(contenders).sort((a,b)=>byeTotals[a.id]-byeTotals[b.id])[0].id;
+  }
+  const contenderIds=new Set(contenders.map(p=>p.id));
+  const wonLast=new Set(previous.filter(m=>scored(m)&&m.phase==='finished'&&m.lane==='consolation').map(m=>m.ids[m.winner]));
+  const consolation=shuffle(room.players.filter(p=>!contenderIds.has(p.id))).sort((a,b)=>Number(wonLast.has(b.id))-Number(wonLast.has(a.id)));
+  room.matches=[...pair(contenders,'championship',championshipBye),...pair(consolation,'consolation')];
+}
+function finishRound(room) {
+  const previous=room.matches;
+  const winners = previous.filter(m=>m.lane==='championship').map(m=>m.ids[m.bye?0:m.winner]);
+  const summary = previous.map(m=>{
+    const {winner:result,...details}=matchSummary(m);
+    return {...details,phase:!scored(m)&&m.phase!=='finished'?'closed':m.phase,
+      ids:m.ids,winner:m.winner,result};
+  });
+  room.history.push({number:room.round,matches:summary});
+  if(winners.length===1) {
+    room.champion=room.players.find(p=>p.id===winners[0]).name;
+    room.status='complete';
+    room.matches=[];
+    return;
+  }
+  room.round++;
+  beginRound(room,winners.map(id=>room.players.find(p=>p.id===id)),previous);
+}
+function teacherView(room) {
+  const view={status:room.status,players:room.players.map(p=>p.name),matches:room.matches.map(matchSummary),tournament:room.tournament};
+  if(!room.tournament || room.status==='lobby') return view;
+  const rounds=room.history.map(r=>({number:r.number,matches:r.matches.map(({ids,winner,result,...publicMatch})=>({...publicMatch,winner:result}))}));
+  if(room.status!=='complete') rounds.push({number:room.round,matches:view.matches});
+  const final=room.matches.filter(m=>m.lane==='championship').length===1;
+  return {...view,rounds,round:room.round,champion:room.champion,table:standings(room),
+    canAdvance:room.status==='playing'&&roundReady(room),final};
+}
 function playerView(room, player) {
   const match = room.matches.find(game=>game.ids.includes(player.id));
-  if (!match) return {status:room.status,count:room.players.length,name:player.name};
+  if (!match) return {status:room.status,count:room.players.length,name:player.name,champion:room.champion};
   const side = match.ids.indexOf(player.id), other = 1 - side;
   const own = match.fleets[side], enemy = match.fleets[other];
   const view = {
     status:room.status,name:player.name,opponent:match.names[other],
+    round:room.round,lane:match.lane,practice:!scored(match),bye:match.bye,
     phase:match.phase,revision:match.revision,mine:match.turn===side,
+    deadline:match.phase==='finished'?null:match.deadline,draft:match.phase==='placement'?match.drafts?.[side]??[]:undefined,
     ready:Boolean(own),own,ownMarks:own?marks(own,match.shots[side]):{},
     enemyMarks:enemy?marks(enemy,match.shots[other]):{},
     note:match.note,impact:match.impact && {...match.impact,own:match.impact.side===side},
@@ -152,7 +261,8 @@ export class Room {
         if (room) return fail('Code already in use.',409);
         const allowed=Array.isArray(data.topics)?[...new Set(data.topics.filter(id=>typeof id==='string'&&Object.hasOwn(topics,id)))]:[];
         if (!allowed.length) return fail('Select at least one topic.');
-        room={code:data.code,host:token(),topics:allowed,status:'lobby',players:[],matches:[],expires:Date.now()+lifetime};
+        room={code:data.code,host:token(),topics:allowed,status:'lobby',players:[],matches:[],
+          tournament:data.tournament===true,history:[],expires:Date.now()+lifetime};
         await storage.setAlarm(room.expires);
         await storage.put('room',room);
         return reply({code:room.code,token:room.host,role:'teacher'});
@@ -172,32 +282,38 @@ export class Room {
       const host=data.token===room.host;
       const player=room.players.find(p=>p.token===data.token);
       if (!host && !player) return fail('This browser does not have a room session.',403);
-      const snapshot=()=>host?{
-        status:room.status,players:room.players.map(p=>p.name),
-        matches:room.matches.map(m=>({names:m.names,phase:m.phase,winner:m.phase==='finished'?m.names[m.winner]:null}))
-      }:playerView(room,player);
+      const snapshot=()=>host?teacherView(room):playerView(room,player);
+      let expired = false;
+      for (const match of room.matches) if (expire(room,match,Date.now())) expired = true;
+      if (expired) await storage.put('room',room);
       if (action==='state') return reply(snapshot());
       if (host && action==='close') {
         await storage.put('room',{status:'closed',expires:room.expires});
         return reply({status:'closed'});
       }
       if (host && action==='start') {
-        if (room.status!=='lobby' || !room.players.length) return fail('Wait for at least one pupil to join.',409);
+        const minimum=room.tournament?2:1;
+        if (room.status!=='lobby' || room.players.length<minimum) return fail(`Wait for at least ${minimum} pupil(s) to join.`,409);
         const order=shuffle(room.players);
-        for(let i=0;i<order.length;i+=2) {
-          const a=order[i],b=order[i+1];
-          room.matches.push({
-            ids:[a.id,b?.id??null],names:[a.name,b?.name??'Computer'],
-            fleets:[null,b?null:randomFleet()],shots:[[],[]],used:[],question:null,
-            phase:'placement',turn:b?randomInt(2):0,revision:0,note:'',impact:null
-          });
-        }
+        if(room.tournament) {
+          room.round=1;
+          beginRound(room,order,[]);
+        } else room.matches=pair(order,null);
         room.status='playing';
+      } else if (host && action==='next') {
+        if (!room.tournament || room.status!=='playing' || data.round!==room.round || !roundReady(room))
+          return fail('Wait for each pupil-versus-pupil match to finish.',409);
+        finishRound(room);
       } else if (player && room.status==='playing') {
         const match=room.matches.find(m=>m.ids.includes(player.id));
         const side=match.ids.indexOf(player.id);
-        if(data.revision!==match.revision) return fail('The match has moved on. Please try again.',409);
-        if (action==='place' && match.phase==='placement' && !match.fleets[side]) {
+        if(data.revision!==match.revision || (room.tournament && data.round!==room.round)) return fail('The match has moved on. Please try again.',409);
+        if (action==='draft' && match.phase==='placement' && !match.fleets[side]) {
+          const partial = fleetFrom(data.placements,true);
+          if (!partial || !completeFleet(partial)) return fail('Leave enough room for all four ships.');
+          match.drafts ??= [[],[]];
+          match.drafts[side]=data.placements;
+        } else if (action==='place' && match.phase==='placement' && !match.fleets[side]) {
           const fleet=data.auto===true?randomFleet():fleetFrom(data.placements);
           if (!fleet) return fail('Place all four ships within the board without overlapping.');
           match.fleets[side]=fleet;
@@ -208,7 +324,7 @@ export class Room {
           const correct=match.options[data.choice]===q.answer;
           match.note=correct?`Correct. ${q.explanation}`:`${player.name} missed the question. Correct answer: ${q.answer}. ${q.explanation}`;
           match.impact=null;
-          if(correct) match.phase='fire';
+          if(correct) { match.phase='fire'; match.deadline=Date.now()+phaseLimit; }
           else {match.turn=1-side;advance(room,match);}
         } else if (side===match.turn && action==='fire' && match.phase==='fire') {
           const i=data.index;

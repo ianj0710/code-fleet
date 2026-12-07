@@ -9,6 +9,7 @@ const read=key=>{try{return storageFor(key).getItem(key);}catch{return null;}};
 const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)storage.removeItem(key);else storage.setItem(key,value);}catch{}};
 let session=null;
 try{session=JSON.parse(read(key));}catch{}
+let clockOffset=0;
 let view=null,last='',busy=false,placements=[],vertical=false;
 const lengths=[5,4,3,2];
 const names=['Carrier','Cruiser','Frigate','Scout'];
@@ -34,16 +35,19 @@ async function api(action,extra={}){
   const path=['create'].includes(action)?'create':`${extra.code??session?.code}/${action}`;
   const response=await fetch(new URL('./api/'+path,location.href),{
     method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token:session?.token,revision:view?.revision,...extra}),
+    body:JSON.stringify({token:session?.token,revision:view?.revision,round:view?.round,...extra}),
     signal:AbortSignal.timeout(9000)
   });
+  const date=response.headers.get('Date');
+  if(date && Number.isFinite(Date.parse(date))) clockOffset=Date.parse(date)-Date.now();
   const data=await response.json();
   if(!response.ok) throw Object.assign(new Error(data.error??'Request failed.'),{status:response.status});
   return data;
 }
 function update(data){
   if(JSON.stringify(data)===last)return;
-  last=JSON.stringify(data);view=data;render();
+  if (data.round!==view?.round) vertical=false;
+  last=JSON.stringify(data);view=data;placements=data.draft??[];render();
 }
 async function run(action,extra){
   if(busy)return;
@@ -64,12 +68,49 @@ async function run(action,extra){
 }
 function welcome(){
   const groups=Object.entries(topics).map(([id,title])=>`<label class="topic"><input type="checkbox" name="topics" value="${id}" checked> <span><strong>${id}</strong> ${title}</span></label>`).join('');
-  return `<h1>Classroom multiplayer</h1><p class="muted setup-intro">Answer a question correctly to earn a shot. Each pupil plays a private 1v1 match.</p><div class="layout"><form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Nickname<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form><form class="panel" id="create"><h2>Teacher · create a room</h2><p>Select the topics for every match.</p><div class="bar"><button type="button" data-filter="1">Paper 1</button><button type="button" data-filter="2">Paper 2</button><button type="button" data-filter="all">All topics</button></div><div class="topics">${groups}</div><div class="bar"><button class="primary">Create room</button></div></form></div>`;
+  return `<h1>Classroom multiplayer</h1><p class="muted setup-intro">Answer a question correctly to earn a shot. Each pupil plays a private 1v1 match.</p><div class="layout"><form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Nickname<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form><form class="panel" id="create"><h2>Teacher · create a room</h2><label class="field">Game mode <select name="mode"><option value="single">Single round</option><option value="tournament">Tournament</option></select></label><p>Select the topics for every match.</p><div class="bar"><button type="button" data-filter="1">Paper 1</button><button type="button" data-filter="2">Paper 2</button><button type="button" data-filter="all">All topics</button></div><div class="topics">${groups}</div><div class="bar"><button class="primary">Create room</button></div></form></div>`;
+}
+function matchLabel(match){
+  if(match.bye) return 'Advances · computer practice';
+  if(match.practice) return 'Computer practice · no points';
+  if(match.winner) return `${match.winner} won`;
+  return match.phase==='placement'?'Placing ships':'Playing';
+}
+function bracket(rounds,lane,title){
+  if(!rounds.some(r=>r.matches.some(m=>m.lane===lane)))return '';
+  return `<section class="panel"><h2>${title}</h2><div class="bracket" role="region" aria-label="${title}" tabindex="0">${rounds.map(r=>{
+    const matches=r.matches.filter(m=>m.lane===lane);
+    const previous=rounds.find(other=>other.number===r.number-1);
+    const source=name=>{
+      if(lane!=='championship'||!previous)return '';
+      const played=previous.matches.filter(m=>m.lane==='championship');
+      const i=played.findIndex(m=>(m.bye?m.names[0]:m.winner)===name);
+      return i<0?'':`<small class="muted">From R${previous.number}, match ${i+1}</small>`;
+    };
+    return `<section class="bracket-round"><h3>Round ${r.number}</h3>${matches.length?matches.map((m,i)=>`<article class="bracket-match"><small>Match ${i+1}</small>${m.names.map((name,k)=>`<div class="bracket-player"><strong>${safe(name)}</strong>${k===1&&m.practice?'':source(name)}</div>`).join('')}<small class="bracket-result">${safe(matchLabel(m))}</small></article>`).join(''):'<p class="muted">No matches</p>'}</section>`;
+  }).join('')}</div></section>`;
+}
+function tournamentDashboard(){
+  let rank=0;
+  const rows=view.table.map((p,i)=>{
+    if(i===0||p.points!==view.table[i-1].points)rank=i+1;
+    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td><strong>${p.points}</strong></td></tr>`;
+  }).join('');
+  return `<div class="tournament-layout"><div>${bracket(view.rounds,'championship','Championship tree')}${bracket(view.rounds,'consolation','Consolation matches')}</div>
+    <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Win: 5 × round number. Loss: 3 points. Computer practice: 0 points.</p>
+    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
 }
 function teacher(){
-  const lobby=view.status==='lobby';
+  const lobby=view.status==='lobby', complete=view.status==='complete';
   const link=new URL(location.href);link.search=new URLSearchParams({room:session.code});
-  return `<section class="panel"><h1>${lobby?'Classroom lobby':'Class matches'}</h1><p class="muted">Room code</p><p class="room-code">${safe(session.code)}</p><div class="bar"><a href="${safe(link)}">Pupil join link</a><button data-do="copy">Copy join link</button></div><p>${view.players.length} joined</p>${lobby?`<p>${view.players.map(safe).join(', ')}</p><button class="primary" data-do="start" ${view.players.length?'':'disabled'}>Start random matches</button>`:`<ul>${view.matches.map(match=>`<li>${match.names.map(safe).join(' vs ')} · ${match.winner?`${safe(match.winner)} won`:match.phase==='placement'?'Placing ships':'Playing'}</li>`).join('')}</ul>`} <button data-do="close">Close room</button></section>`;
+  const minimum=view.tournament?2:1;
+  const heading=lobby?'Classroom lobby':complete?'Tournament complete':view.tournament?`Tournament · Round ${view.round}`:'Class matches';
+  const roomDetails=lobby?`<p class="muted">${view.tournament?'Tournament':'Single round'} · Room code</p><p class="room-code">${safe(session.code)}</p><div class="bar"><a href="${safe(link)}">Pupil join link</a><button data-do="copy">Copy join link</button></div><p>${view.players.length} joined</p><p>${view.players.map(safe).join(', ')}</p>`:'';
+  let controls='';
+  if(lobby) controls=`<button class="primary" data-do="start" ${view.players.length>=minimum?'':'disabled'}>${view.tournament?'Start tournament':'Start random matches'}</button>`;
+  else if(view.tournament&&!complete) controls=`<button class="primary" data-do="next" ${view.canAdvance?'':'disabled'}>${view.final?'Finish tournament':'Start next round'}</button><span class="muted">${view.canAdvance?'All scored matches are complete.':'Waiting for pupil-versus-pupil matches to finish.'}</span>`;
+  else if(!view.tournament) controls=`<ul>${view.matches.map(match=>`<li>${match.names.map(safe).join(' vs ')} · ${match.winner?`${safe(match.winner)} won`:match.phase==='placement'?'Placing ships':'Playing'}</li>`).join('')}</ul>`;
+  return `<section class="panel"><h1>${heading}</h1>${roomDetails}${complete?`<p>Championship winner: <strong>${safe(view.champion)}</strong></p>`:''}<div class="bar">${controls}<button data-do="close">Close room</button></div></section>${view.tournament&&!lobby?tournamentDashboard():''}`;
 }
 function cells(ship,length){
   const pos=ship.vertical?Math.floor(ship.start/7):ship.start%7;
@@ -81,7 +122,7 @@ function board({title,fleet=[],marks={},action='',isOwn=false}){
   for(let i=0;i<49;i++){
     if(i%7===0)squares+=`<span class="coord">${i/7+1}</span>`;
     const mark=marks[i]??(occupied.includes(i)?'ship':'');
-    const text={ship:'■',miss:'✕',hit:'🔥',sunk:'◆'}[mark]??'';
+    const text={ship:'■',miss:'✕',hit:'🔥',sunk:'🔥'}[mark]??'';
     const label=String.fromCharCode(65+i%7)+(Math.floor(i/7)+1)+(mark?' '+mark:'');
     const impact=view.impact?.own===isOwn&&view.impact.index===i?' impact':'';
     const content=`<span class="shot-icon" aria-hidden="true">${text}</span>`;
@@ -89,18 +130,30 @@ function board({title,fleet=[],marks={},action='',isOwn=false}){
   }
   return `<section class="board ${action==='fire'?'target':''}"><h2>${safe(title)}</h2><div class="grid">${squares}</div></section>`;
 }
+function timer(label){
+  return `<p class="turn-timer">${label} <span id="countdown" role="timer"></span></p>`;
+}
+function updateTimer(){
+  const display=document.querySelector('#countdown');
+  if (!display || !view?.deadline) return;
+  const seconds=Math.min(60,Math.max(0,Math.ceil((view.deadline-Date.now()-clockOffset)/1000)));
+  display.textContent=`0:${String(seconds).padStart(2,'0')}`.replace('0:60','1:00');
+  display.parentElement.classList.toggle('urgent',seconds<=10);
+}
 function player(){
+  if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
+  const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance this round':''}${view.practice?' · Computer practice, no points':''}</p>`:'';
   if(view.status==='lobby')return `<section class="panel"><h1>Waiting for your teacher</h1><p>${safe(view.name)} joined room ${safe(session.code)}. ${view.count} joined.</p></section>`;
   if(view.phase==='placement'){
-    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1><p>Waiting for ${safe(view.opponent)} to place their ships.</p></section>`;
+    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left')}</section>`;
     const step=placements.length;
-    return `<section class="panel"><h1>Place your fleet</h1><p>Opponent: ${safe(view.opponent)}</p><p>${step<4?`Place your ${names[step]} (${lengths[step]} squares).`:'Your fleet is ready to lock.'}</p><div class="bar"><button data-do="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-do="undo" ${step?'':'disabled'}>Undo ship</button><button data-do="auto">Auto-place and lock</button><button class="primary" data-do="lock" ${step===4?'':'disabled'}>Lock fleet</button></div></section>`+
+    return `<section class="panel"><h1>Place your fleet</h1>${roundLabel}${timer('Placement time left')}<p>Opponent: ${safe(view.opponent)}</p><p>${step<4?`Place your ${names[step]} (${lengths[step]} squares).`:'Your fleet is ready to lock.'}</p><div class="bar"><button data-do="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-do="undo" ${step?'':'disabled'}>Undo ship</button><button data-do="auto">Auto-place and lock</button><button class="primary" data-do="lock" ${step===4?'':'disabled'}>Lock fleet</button></div></section>`+
       board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':''});
   }
   const question=view.question;
   const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
-  return `<section class="panel"><h1>${safe(title)}</h1>${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
-    <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; ◆ Sunk</p>
+  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${view.phase==='finished'&&view.round?'<p>Waiting for the teacher to advance the tournament.</p>':''}${view.phase==='finished'?'':timer(view.phase==='fire'?'Time left to fire':'Time left to answer')}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
+    <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
     <div class="boards">${board({title:'Your fleet',fleet:view.own,marks:view.ownMarks,isOwn:true})}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
 }
 function render(){
@@ -108,6 +161,7 @@ function render(){
   const id=focused?.dataset.do, cell=focused?.dataset.cell??'', choice=focused?.dataset.choice??'';
   leave.hidden=!session;
   app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
+  updateTimer();
   if(id){
     const next=[...app.querySelectorAll('[data-do]')].find(el=>el.dataset.do===id && (el.dataset.cell??'')===cell && (el.dataset.choice??'')===choice);
     if(next) next.focus();
@@ -117,7 +171,7 @@ function render(){
 app.addEventListener('submit',event=>{
   event.preventDefault();
   const data=new FormData(event.target);
-  if(event.target.id==='create')run('create',{topics:data.getAll('topics')});
+  if(event.target.id==='create')run('create',{topics:data.getAll('topics'),tournament:data.get('mode')==='tournament'});
   if(event.target.id==='join')run('join',{code:data.get('code').trim().toUpperCase(),name:data.get('nickname')});
 });
 app.addEventListener('click',async event=>{
@@ -129,7 +183,7 @@ app.addEventListener('click',async event=>{
     return;
   }
   const action=button.dataset.do;
-  if(action==='start')return run('start');
+  if(action==='start'||action==='next')return run(action);
   if(action==='close'&&confirm('Close this room and end its matches?'))return run('close');
   if(action==='copy'){
     const link=new URL(location.href);link.search=new URLSearchParams({room:session.code});
@@ -142,7 +196,7 @@ app.addEventListener('click',async event=>{
   if(action==='auto')return run('place',{auto:true});
   if(action==='lock')return run('place',{placements});
   if(action==='rotate'){vertical=!vertical;render();}
-  if(action==='undo'){placements.pop();status.textContent='';render();}
+  if(action==='undo')return run('draft',{placements:placements.slice(0,-1)});
   if(action==='position'){
     const ship={start:Number(button.dataset.cell),vertical};
     const squares=cells(ship,lengths[placements.length]);
@@ -150,10 +204,11 @@ app.addEventListener('click',async event=>{
       status.textContent='That ship would overlap or extend past the board.';
       return;
     }
-    placements.push(ship);status.textContent='';render();
+    return run('draft',{placements:[...placements,ship]});
   }
 });
 render();
 if(session)run('state');
-setInterval(()=>{if(session && !document.hidden && view?.phase!=='finished')run('state');},2200);
+setInterval(updateTimer,200);
+setInterval(()=>{if(session && !document.hidden && view?.status!=='complete' && (view?.phase!=='finished'||view?.round))run('state');},2200);
 document.addEventListener('visibilitychange',()=>{if(session&&!document.hidden)run('state');});

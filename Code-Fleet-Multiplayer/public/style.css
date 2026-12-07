@@ -5,7 +5,7 @@
  --bg:#f4f6f8; --panel:#fff; --line:#ccd5de; --text:#182633; --sub:#4d6070;
  --accent:#20547b; --on-accent:#fff; --control:#fff; --wash:#eef3f7; --border:#9aaab8;
  --water:#eaf1f6; --water-line:#bacbd9; --ship:#3c6480;
- --hit-bg:#fff0dc; --sunk-bg:#f7e8ed; --sunk-ink:#8b2746; --miss:#ad2536;
+ --hit-bg:#fff0dc; --sunk-bg:#bd2434; --sunk-ink:#fff; --miss:#ad2536;
  --good:#e2f1e8; --bad:#fae8e9;
 }
 :root[data-theme="dark"] {
@@ -13,7 +13,7 @@
  --bg:#141b22; --panel:#1c2731; --line:#3c4c5b; --text:#edf2f6; --sub:#becbd6;
  --accent:#a4d2f3; --on-accent:#132532; --control:#263441; --wash:#23313d; --border:#657789;
  --water:#263a48; --water-line:#4a6172; --ship:#365f79;
- --hit-bg:#533324; --sunk-bg:#482936; --sunk-ink:#f6a7bd; --miss:#ff929c;
+ --hit-bg:#533324; --sunk-bg:#aa2031; --sunk-ink:#fff; --miss:#ff929c;
  --good:#254638; --bad:#59343d;
 }
 *{box-sizing:border-box}body{margin:0;background:var(--bg);min-height:100vh;color:var(--text);font:17px/1.45 system-ui,sans-serif}
@@ -21,17 +21,19 @@ header,main{max-width:1210px;margin:auto;padding:20px clamp(14px,4vw,42px)}heade
 
 .shot-icon{display:inline-block;font:800 clamp(.85rem,2vw,1.45rem)/1 system-ui,sans-serif;vertical-align:middle}
 .grid .shot-icon{display:block}
-.cell.sunk .shot-icon{font-size:clamp(.75rem,1.55vw,1.1rem)}
+.legend-sunk{display:inline-block;background:var(--sunk-bg);border-radius:3px;padding:0 3px}
+.cell.sunk .shot-icon{animation:flame-flicker .45s ease-in-out infinite alternate}
 .cell.impact{position:relative;z-index:1;animation:impact .48s ease-out}
 .cell.impact .shot-icon{animation:mark-in .36s ease-out}
-.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:mark-in .36s ease-out,flame-flicker .34s ease-in-out .36s 3 alternate}
+.cell.impact.hit .shot-icon{animation:mark-in .36s ease-out,flame-flicker .34s ease-in-out .36s 3 alternate}
+.cell.impact.sunk .shot-icon{animation:mark-in .36s ease-out,flame-flicker .45s ease-in-out .36s infinite alternate}
 .cell.impact.miss{--flash:var(--miss)}
 .cell.impact.hit,.cell.impact.sunk{--flash:#ffb65e}
 .legend-miss{color:var(--miss)}
 @keyframes impact{0%{box-shadow:0 0 0 0 var(--flash)}55%{box-shadow:0 0 0 4px var(--flash)}100%{box-shadow:0 0 0 9px transparent}}
 @keyframes mark-in{0%{opacity:0;transform:scale(.45)}65%{transform:scale(1.28)}100%{opacity:1;transform:scale(1)}}
 @keyframes flame-flicker{from{transform:scale(1);opacity:1}to{transform:scale(.91,1.13);opacity:.82}}
-@media(prefers-reduced-motion:reduce){.cell.impact,.cell.impact .shot-icon,.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:none}}
+@media(prefers-reduced-motion:reduce){.cell.sunk .shot-icon,.cell.impact,.cell.impact .shot-icon,.cell.impact.hit .shot-icon,.cell.impact.sunk .shot-icon{animation:none}}
 header small{display:block;font-size:.8rem;font-weight:500}
 .toolbar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .toolbar button{font-size:.875rem}
@@ -48,3 +50,21 @@ main > .panel{margin-bottom:14px}
 .board h2{overflow-wrap:anywhere}
 #status:empty{display:none}
 #status{color:var(--miss);margin-bottom:15px}
+.turn-timer{font-weight:700;color:var(--accent)}
+.turn-timer span{display:inline-block;min-width:4ch;margin-left:.45em;font:800 1.4rem/1.2 monospace}
+.turn-timer.urgent{color:var(--miss)}
+.tournament-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;align-items:start}
+.tournament-layout .panel{margin-bottom:14px}
+.bracket{display:flex;overflow:auto;gap:20px;padding:4px 4px 12px}
+.bracket-round{flex:1 0 170px;min-width:0}
+.bracket-round h3{font-size:1rem}
+.bracket-match{position:relative;margin:0 0 8px;padding:8px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:4px;background:var(--wash);overflow-wrap:anywhere}
+.bracket-match small{display:block}
+.table-scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:.92rem}
+th,td{padding:7px;border-bottom:1px solid var(--line)}
+tbody th{overflow-wrap:anywhere;max-width:22ch}
+@media(max-width:900px){.tournament-layout{grid-template-columns:1fr}}
+.bracket-player{padding:3px 0}
+.bracket-player + .bracket-player,.bracket-result{border-top:1px solid var(--line)}
+.bracket-result{padding-top:5px}
