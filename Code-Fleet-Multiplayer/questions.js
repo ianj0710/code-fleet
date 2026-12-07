@@ -196,6 +196,7 @@ for (const [eduqas, edexcel, prompt, answer, ...rest] of businessQuestions) {
   const explanation = rest.pop();
   const options = [answer, ...rest];
   for (const [course, topic] of [['eduqas', eduqas], ['edexcel', edexcel]]) {
+    if (topic === '-') continue;
     if (!Object.hasOwn(courses[course].topics, topic)) throw new Error('Invalid Business topic');
     bank.push({topic: topicKey(course, topic), prompt, answer, options, explanation});
   }
