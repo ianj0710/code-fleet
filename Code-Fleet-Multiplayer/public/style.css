@@ -86,3 +86,11 @@ tbody th{overflow-wrap:anywhere;max-width:22ch}
 }
 .course-card span {color:var(--sub);font-size:.88rem}
 #course-label:not(:empty) {margin-inline-start:.65rem}
+
+.arcade {max-width:480px}
+.arcade-status,.arcade-controls {display:flex;justify-content:space-between;gap:8px}
+.arcade-status {margin:10px 0 6px}
+.arcade canvas {display:block;width:100%;max-width:360px;height:auto;border-radius:7px;background:#102a47}
+.arcade canvas:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+.arcade [data-message] {margin-top:10px}
+.arcade button {flex:1;padding-inline:7px}

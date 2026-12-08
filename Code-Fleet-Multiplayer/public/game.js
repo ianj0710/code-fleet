@@ -1,4 +1,5 @@
 import {courses} from './topics.js';
+import {createArcade} from './arcade.js';
 
 const app=document.querySelector('#app'), status=document.querySelector('#status');
 const courseLabel=document.querySelector('#course-label');
@@ -10,7 +11,7 @@ const read=key=>{try{return storageFor(key).getItem(key);}catch{return null;}};
 const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)storage.removeItem(key);else storage.setItem(key,value);}catch{}};
 let session=null, selectedCourse=null;
 try{session=JSON.parse(read(key));}catch{}
-let clockOffset=0;
+let clockOffset=0, arcade=null, arcadeRound=null;
 let view=null,last='',busy=false,placements=[],vertical=false;
 const lengths=[5,4,3,2];
 const names=['Carrier','Cruiser','Frigate','Scout'];
@@ -131,7 +132,7 @@ function teacher(){
   const roomDetails=lobby?`<p class="muted">${view.tournament?'Tournament':'Single round'} · Room code</p><p class="room-code">${safe(session.code)}</p><div class="bar"><a href="${safe(link)}">Pupil join link</a><button data-do="copy">Copy join link</button></div><p>${view.players.length} joined</p><p>${view.players.map(safe).join(', ')}</p>`:'';
   let controls='';
   if(lobby) controls=`<button class="primary" data-do="start" ${view.players.length>=minimum?'':'disabled'}>${view.tournament?'Start tournament':'Start random matches'}</button>`;
-  else if(view.tournament&&!complete) controls=`<button class="primary" data-do="next" ${view.canAdvance?'':'disabled'}>${view.final?'Finish tournament':'Start next round'}</button><span class="muted">${view.canAdvance?'All scored matches are complete.':'Waiting for pupil-versus-pupil matches to finish.'}</span>`;
+  else if(view.tournament&&!complete) controls=intermissionTimer() || '<span class="muted">Waiting for pupil-versus-pupil matches to finish.</span>';
   else if(!view.tournament) controls=`<ul>${view.matches.map(match=>`<li>${match.names.map(safe).join(' vs ')} · ${match.winner?`${safe(match.winner)} won`:match.phase==='placement'?'Placing ships':'Playing'}</li>`).join('')}</ul>`;
   return `<section class="panel"><h1>${heading}</h1>${roomDetails}${complete?`<p>Championship winner: <strong>${safe(view.champion)}</strong></p>`:''}<div class="bar">${controls}<button data-do="close">Close room</button></div></section>${view.tournament&&!lobby?tournamentDashboard():''}`;
 }
@@ -153,29 +154,38 @@ function board({title,fleet=[],marks={},action='',isOwn=false}){
   }
   return `<section class="board ${action==='fire'?'target':''}"><h2>${safe(title)}</h2><div class="grid">${squares}</div></section>`;
 }
-function timer(label){
-  return `<p class="turn-timer">${label} <span id="countdown" role="timer"></span></p>`;
+function timer(label, deadline, limit=60){
+  return `<p class="turn-timer">${label} <span data-deadline="${deadline}" data-limit="${limit}" role="timer"></span></p>`;
+}
+function intermissionTimer(){
+  return view.nextRoundAt ? timer(view.final?'Final results in':'Next round starts in',view.nextRoundAt,30) : '';
 }
 function updateTimer(){
-  const display=document.querySelector('#countdown');
-  if (!display || !view?.deadline) return;
-  const seconds=Math.min(60,Math.max(0,Math.ceil((view.deadline-Date.now()-clockOffset)/1000)));
-  display.textContent=`0:${String(seconds).padStart(2,'0')}`.replace('0:60','1:00');
-  display.parentElement.classList.toggle('urgent',seconds<=10);
+  for(const display of app.querySelectorAll('[data-deadline]')){
+    const seconds=Math.min(Number(display.dataset.limit),Math.max(0,Math.ceil((Number(display.dataset.deadline)-Date.now()-clockOffset)/1000)));
+    const value=seconds===60?'1:00':`0:${String(seconds).padStart(2,'0')}`;
+    if(display.textContent!==value)display.textContent=value;
+    display.parentElement.classList.toggle('urgent',seconds<=10);
+  }
 }
 function player(){
   if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
   const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance this round':''}${view.practice?' · Computer practice, no points':''}</p>`:'';
   if(view.status==='lobby')return `<section class="panel"><h1>Waiting for your teacher</h1><p>${safe(view.name)} joined room ${safe(session.code)}. ${view.count} joined.</p></section>`;
+  if((view.phase==='finished'&&view.round) || (view.practice&&view.nextRoundAt)){
+    const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):'Round ending';
+    return `<section class="panel"><h1>${title}</h1>${roundLabel}${intermissionTimer() ||
+      '<p>Waiting for the other matches to finish.</p>'}${view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>`;
+  }
   if(view.phase==='placement'){
-    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left')}</section>`;
+    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left',view.deadline)}</section>`;
     const step=placements.length;
-    return `<section class="panel"><h1>Place your fleet</h1>${roundLabel}${timer('Placement time left')}<p>Opponent: ${safe(view.opponent)}</p><p>${step<4?`Place your ${names[step]} (${lengths[step]} squares).`:'Your fleet is ready to lock.'}</p><div class="bar"><button data-do="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-do="undo" ${step?'':'disabled'}>Undo ship</button><button data-do="auto">Auto-place and lock</button><button class="primary" data-do="lock" ${step===4?'':'disabled'}>Lock fleet</button></div></section>`+
+    return `<section class="panel"><h1>Place your fleet</h1>${roundLabel}${timer('Placement time left',view.deadline)}<p>Opponent: ${safe(view.opponent)}</p><p>${step<4?`Place your ${names[step]} (${lengths[step]} squares).`:'Your fleet is ready to lock.'}</p><div class="bar"><button data-do="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-do="undo" ${step?'':'disabled'}>Undo ship</button><button data-do="auto">Auto-place and lock</button><button class="primary" data-do="lock" ${step===4?'':'disabled'}>Lock fleet</button></div></section>`+
       board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':''});
   }
   const question=view.question;
   const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
-  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${view.phase==='finished'&&view.round?'<p>Waiting for the teacher to advance the tournament.</p>':''}${view.phase==='finished'?'':timer(view.phase==='fire'?'Time left to fire':'Time left to answer')}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
+  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${view.phase==='finished'?'':timer(view.phase==='fire'?'Time left to fire':'Time left to answer',view.deadline)}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
     <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
     <div class="boards">${board({title:'Your fleet',fleet:view.own,marks:view.ownMarks,isOwn:true})}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
 }
@@ -186,6 +196,16 @@ function render(){
   const course=view?.course ?? selectedCourse;
   courseLabel.textContent=course ? courses[course].board : '';
   app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
+  const slot=app.querySelector('#arcade-slot');
+  if(arcade&&(!slot||arcadeRound!==view?.round)){
+    arcade.dispose();
+    arcade=null;
+  }
+  if(slot){
+    if(!arcade){arcade=createArcade();arcadeRound=view.round;}
+    slot.append(arcade.element);
+    if(arcade.element.contains(focused))focused.focus({preventScroll:true});
+  }
   updateTimer();
   if(id){
     const next=[...app.querySelectorAll('[data-do]')].find(el=>el.dataset.do===id && (el.dataset.cell??'')===cell && (el.dataset.choice??'')===choice);
@@ -216,7 +236,7 @@ app.addEventListener('click',async event=>{
     return;
   }
   const action=button.dataset.do;
-  if(action==='start'||action==='next')return run(action);
+  if(action==='start')return run(action);
   if(action==='close'&&confirm('Close this room and end its matches?'))return run('close');
   if(action==='copy'){
     const link=new URL(location.href);link.search=new URLSearchParams({room:session.code});
