@@ -4,6 +4,7 @@ import {courses, topicKey} from './public/topics.js';
 const lengths = [5, 4, 3, 2];
 const size = 7;
 const phaseLimit = 60_000;
+const intermissionLimit = 30_000;
 const lifetime = 8 * 60 * 60 * 1000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const reply = (data, status = 200) => Response.json(data, {
@@ -220,14 +221,32 @@ function finishRound(room) {
   room.round++;
   beginRound(room,winners.map(id=>room.players.find(p=>p.id===id)),previous);
 }
+function updateTournament(room, now) {
+  if (!room.tournament || room.status !== 'playing') return false;
+  if (room.nextRoundAt) {
+    if (now < room.nextRoundAt) return false;
+    delete room.nextRoundAt;
+    finishRound(room);
+  } else {
+    if (!roundReady(room)) return false;
+    room.nextRoundAt = now + intermissionLimit;
+  }
+  return true;
+}
+const isFinalRound = room => room.matches.filter(m=>m.lane==='championship').length === 1;
+async function saveRoom(storage, room) {
+  await storage.put('room',room);
+  const alarmAt = Math.min(room.nextRoundAt ?? room.expires, room.expires);
+  if (await storage.getAlarm() !== alarmAt) await storage.setAlarm(alarmAt);
+}
 function teacherView(room) {
   const view={course:room.course??'ocr',status:room.status,players:room.players.map(p=>p.name),matches:room.matches.map(matchSummary),tournament:room.tournament};
   if(!room.tournament || room.status==='lobby') return view;
   const rounds=room.history.map(r=>({number:r.number,matches:r.matches.map(({ids,winner,result,...publicMatch})=>({...publicMatch,winner:result}))}));
   if(room.status!=='complete') rounds.push({number:room.round,matches:view.matches});
-  const final=room.matches.filter(m=>m.lane==='championship').length===1;
+  const final=isFinalRound(room);
   return {...view,rounds,round:room.round,champion:room.champion,table:standings(room),
-    canAdvance:room.status==='playing'&&roundReady(room),final};
+    nextRoundAt:room.nextRoundAt,final};
 }
 function playerView(room, player) {
   const course = room.course ?? 'ocr';
@@ -237,7 +256,8 @@ function playerView(room, player) {
   const own = match.fleets[side], enemy = match.fleets[other];
   const view = {
     course,status:room.status,name:player.name,opponent:match.names[other],
-    round:room.round,lane:match.lane,practice:!scored(match),bye:match.bye,
+    round:room.round,nextRoundAt:room.nextRoundAt,final:room.nextRoundAt?isFinalRound(room):undefined,
+    lane:match.lane,practice:!scored(match),bye:match.bye,
     phase:match.phase,revision:match.revision,mine:match.turn===side,
     deadline:match.phase==='finished'?null:match.deadline,draft:match.phase==='placement'?match.drafts?.[side]??[]:undefined,
     ready:Boolean(own),own,ownMarks:own?marks(own,match.shots[side]):{},
@@ -290,12 +310,14 @@ export class Room {
       const player=room.players.find(p=>p.token===data.token);
       if (!host && !player) return fail('This browser does not have a room session.',403);
       const snapshot=()=>host?teacherView(room):playerView(room,player);
+      const now=Date.now();
       let expired = false;
-      for (const match of room.matches) if (expire(room,match,Date.now())) expired = true;
-      if (expired) await storage.put('room',room);
+      for (const match of room.matches) if (expire(room,match,now)) expired = true;
+      const changed=updateTournament(room,now);
+      if (changed || expired) await saveRoom(storage,room);
       if (action==='state') return reply(snapshot());
       if (host && action==='close') {
-        await storage.put('room',{status:'closed',expires:room.expires});
+        await saveRoom(storage,{status:'closed',expires:room.expires});
         return reply({status:'closed'});
       }
       if (host && action==='start') {
@@ -308,9 +330,7 @@ export class Room {
         } else room.matches=pair(order,null);
         room.status='playing';
       } else if (host && action==='next') {
-        if (!room.tournament || room.status!=='playing' || data.round!==room.round || !roundReady(room))
-          return fail('Wait for each pupil-versus-pupil match to finish.',409);
-        finishRound(room);
+        return fail('The tournament advances automatically after the countdown.',409);
       } else if (player && room.status==='playing') {
         const match=room.matches.find(m=>m.ids.includes(player.id));
         const side=match.ids.indexOf(player.id);
@@ -341,9 +361,22 @@ export class Room {
         } else return fail('That action is unavailable now.',409);
         match.revision++;
       } else return fail('That action is unavailable now.',409);
-      await storage.put('room',room);
+      if (updateTournament(room,Date.now())) await saveRoom(storage,room);
+      else await storage.put('room',room);
       return reply(snapshot());
     });
   }
-  async alarm() { await this.ctx.storage.deleteAll(); }
+  async alarm() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const storage=this.ctx.storage;
+      const room=await storage.get('room');
+      const now=Date.now();
+      if (!room || now>=room.expires) {
+        await storage.deleteAll();
+        return;
+      }
+      updateTournament(room,now);
+      await saveRoom(storage,room);
+    });
+  }
 }
