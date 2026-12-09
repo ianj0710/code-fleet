@@ -118,11 +118,11 @@ function tournamentDashboard(){
   let rank=0;
   const rows=view.table.map((p,i)=>{
     if(i===0||p.points!==view.table[i-1].points)rank=i+1;
-    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td><strong>${p.points}</strong></td></tr>`;
+    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td>${p.hits??0}</td><td>${p.sunk??0}</td><td><strong>${p.points}</strong></td></tr>`;
   }).join('');
   return `<div class="tournament-layout"><div>${bracket(view.rounds,'championship','Championship tree')}${bracket(view.rounds,'consolation','Consolation matches')}</div>
     <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Win: 5 × round number. Loss: 3 points. Computer practice: 0 points.</p>
-    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
+    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
 }
 function teacher(){
   const lobby=view.status==='lobby', complete=view.status==='complete';
@@ -163,10 +163,16 @@ function intermissionTimer(){
 function updateTimer(){
   for(const display of app.querySelectorAll('[data-deadline]')){
     const seconds=Math.min(Number(display.dataset.limit),Math.max(0,Math.ceil((Number(display.dataset.deadline)-Date.now()-clockOffset)/1000)));
-    const value=seconds===60?'1:00':`0:${String(seconds).padStart(2,'0')}`;
+    const value=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
     if(display.textContent!==value)display.textContent=value;
     display.parentElement.classList.toggle('urgent',seconds<=10);
   }
+}
+function matchScoreboard(){
+  if (!view.scores) return '';
+  const [you,opponent]=view.scores;
+  const clock=view.matchEndsAt?timer('Match time left',view.matchEndsAt,480):'';
+  return `<div class="bar"><p><strong>You</strong> · ${you.hits} hits · ${you.sunk} ships sunk</p><p><strong>${safe(view.opponent)}</strong> · ${opponent.hits} hits · ${opponent.sunk} ships sunk</p></div>${clock}`;
 }
 function player(){
   if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
@@ -174,7 +180,7 @@ function player(){
   if(view.status==='lobby')return `<section class="panel"><h1>Waiting for your teacher</h1><p>${safe(view.name)} joined room ${safe(session.code)}. ${view.count} joined.</p></section>`;
   if((view.phase==='finished'&&view.round) || (view.practice&&view.nextRoundAt)){
     const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):'Round ending';
-    return `<section class="panel"><h1>${title}</h1>${roundLabel}${intermissionTimer() ||
+    return `<section class="panel"><h1>${title}</h1>${roundLabel}${matchScoreboard()}${intermissionTimer() ||
       '<p>Waiting for the other matches to finish.</p>'}${view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>`;
   }
   if(view.phase==='placement'){
@@ -185,7 +191,7 @@ function player(){
   }
   const question=view.question;
   const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
-  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${view.phase==='finished'?'':timer(view.phase==='fire'?'Time left to fire':'Time left to answer',view.deadline)}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
+  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${matchScoreboard()}${view.phase==='finished'?'':timer('Turn time left',Math.min(view.deadline,view.matchEndsAt??Infinity))}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
     <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
     <div class="boards">${board({title:'Your fleet',fleet:view.own,marks:view.ownMarks,isOwn:true})}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
 }
