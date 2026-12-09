@@ -94,3 +94,20 @@ tbody th{overflow-wrap:anywhere;max-width:22ch}
 .arcade canvas:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
 .arcade [data-message] {margin-top:10px}
 .arcade button {flex:1;padding-inline:7px}
+
+.tournament-layout {grid-template-columns:minmax(0,1fr)}
+.tournament-layout > .panel {grid-row:1}
+.championship-scroll {overflow:auto}
+.championship-tree {position:relative;margin:0 auto}
+.championship-tree svg {position:absolute;inset:0;fill:none;stroke:var(--accent);stroke-width:2;pointer-events:none}
+.championship-tree .bracket-match,
+.championship-round,
+.championship-champion {position:absolute;width:164px;box-sizing:border-box}
+.championship-tree .bracket-match {height:128px;margin:0;overflow:hidden}
+.championship-tree .bracket-player {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.championship-round {top:8px;text-align:center;font-weight:700;color:var(--sub)}
+.championship-champion {padding:8px;text-align:center;border-top:3px double var(--accent);overflow-wrap:anywhere}
+.championship-champion span {display:block}
+.fleet-review {max-width:440px;margin-top:14px}
+
+[data-do="toggle-ships"][aria-pressed="true"] {background:var(--accent);color:var(--on-accent)}

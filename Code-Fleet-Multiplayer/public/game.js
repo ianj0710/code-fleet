@@ -12,7 +12,7 @@ const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)stora
 let session=null, selectedCourse=null;
 try{session=JSON.parse(read(key));}catch{}
 let clockOffset=0, arcade=null, arcadeRound=null;
-let view=null,last='',busy=false,placements=[],vertical=false, shipsHidden=false;
+let view=null,last='',busy=false,placements=[],vertical=false, shipsHidden=session?.shipsHidden===true;
 const lengths=[5,4,3,2];
 const names=['Carrier','Cruiser','Frigate','Scout'];
 const invite=new URL(location.href).searchParams.get('room')??'';
@@ -104,25 +104,81 @@ function bracket(rounds,lane,title){
   if(!rounds.some(r=>r.matches.some(m=>m.lane===lane)))return '';
   return `<section class="panel"><h2>${title}</h2><div class="bracket" role="region" aria-label="${title}" tabindex="0">${rounds.map(r=>{
     const matches=r.matches.filter(m=>m.lane===lane);
-    const previous=rounds.find(other=>other.number===r.number-1);
-    const source=name=>{
-      if(lane!=='championship'||!previous)return '';
-      const played=previous.matches.filter(m=>m.lane==='championship');
-      const i=played.findIndex(m=>(m.bye?m.names[0]:m.winner)===name);
-      return i<0?'':`<small class="muted">From R${previous.number}, match ${i+1}</small>`;
-    };
-    return `<section class="bracket-round"><h3>Round ${r.number}</h3>${matches.length?matches.map((m,i)=>`<article class="bracket-match"><small>Match ${i+1}</small>${m.names.map((name,k)=>`<div class="bracket-player"><strong>${safe(name)}</strong>${k===1&&m.practice?'':source(name)}</div>`).join('')}<small class="bracket-result">${safe(matchLabel(m))}</small></article>`).join(''):'<p class="muted">No matches</p>'}</section>`;
+    return `<section class="bracket-round"><h3>Round ${r.number}</h3>${matches.length?matches.map((m,i)=>`<article class="bracket-match"><small>Match ${i+1}</small>${m.names.map(name=>`<div class="bracket-player"><strong>${safe(name)}</strong></div>`).join('')}<small class="bracket-result">${safe(matchLabel(m))}</small></article>`).join(''):'<p class="muted">No matches</p>'}</section>`;
   }).join('')}</div></section>`;
+}
+function championshipTree(rounds,champion){
+  const levels=rounds.map(round=>({
+    number:round.number,
+    nodes:round.matches.filter(match=>match.lane==='championship').map((match,index)=>({match,index}))
+  })).filter(level=>level.nodes.length);
+  if(!levels.length)return '';
+  const last=levels.at(-1).nodes;
+  const sideFor=(i,n)=>i<Math.ceil(n/2)?-1:1;
+  last.forEach((node,i)=>node.side=last.length===1?0:sideFor(i,last.length));
+  for(let i=levels.length-2;i>=0;i--){
+    const {nodes}=levels[i];
+    nodes.forEach((node,j)=>{
+      const advancing=node.match.bye?node.match.names[0]:node.match.winner;
+      node.parent=advancing&&levels[i+1].nodes.find(candidate=>
+        candidate.match.names.slice(0,candidate.match.practice?1:2).includes(advancing));
+      node.side=node.parent?.side || sideFor(j,nodes.length);
+    });
+  }
+  const cardWidth=164, column=200, row=154, top=46;
+  const hasFinal=last.length===1;
+  const sideColumns=levels.length-Number(hasFinal);
+  const width=cardWidth+48+sideColumns*column*2, center=width/2;
+  const slots=Math.max(1,...levels.flatMap(level=>[-1,1].map(side=>level.nodes.filter(n=>n.side===side).length)));
+  const height=top+slots*row+78;
+  const labels=[];
+  levels.forEach((level,i)=>{
+    for(const side of [-1,0,1]){
+      const nodes=level.nodes.filter(n=>n.side===side);
+      if(!nodes.length)continue;
+      const x=center+side*(sideColumns-i)*column;
+      labels.push(`<span class="championship-round" style="left:${x-cardWidth/2}px">${side===0?'Final':`Round ${level.number}`}</span>`);
+      nodes.forEach((node,j)=>{
+        node.x=x;
+        node.y=top+((j+.5)*slots/nodes.length-.5)*row;
+      });
+    }
+  });
+  const paths=levels.flatMap(level=>level.nodes.filter(n=>n.parent).map(node=>{
+    const to=node.parent, direction=Math.sign(to.x-node.x);
+    const fromX=node.x+direction*cardWidth/2, toX=to.x-direction*cardWidth/2;
+    const mid=(fromX+toX)/2;
+    return `<path d="M ${fromX} ${node.y+64} H ${mid} V ${to.y+64} H ${toX}"/>`;
+  })).join('');
+  const cards=levels.flatMap(level=>level.nodes.map(node=>
+    `<article class="bracket-match" style="left:${node.x-cardWidth/2}px;top:${node.y}px"><small>Match ${node.index+1}</small>${node.match.names.map(name=>`<div class="bracket-player"><strong title="${safe(name)}">${safe(name)}</strong></div>`).join('')}<small class="bracket-result">${safe(matchLabel(node.match))}</small></article>`
+  )).join('');
+  const championTop=top+(slots-1)*row/2+(hasFinal?144:58);
+  return `<section class="panel"><h2>Championship tree</h2><div class="championship-scroll" role="region" aria-label="Championship bracket" tabindex="0">
+    <div class="championship-tree" style="width:${width}px;height:${height}px">
+      <svg width="${width}" height="${height}" aria-hidden="true">${paths}</svg>${labels.join('')}${cards}
+      <div class="championship-champion" style="left:${center-cardWidth/2}px;top:${championTop}px"><strong>Champion</strong><span>${champion?safe(champion):'To be decided'}</span></div>
+    </div></div></section>`;
+}
+function leagueMatchClock(match){
+  if(!match) return '—';
+  if(match.phase==='finished') return 'Finished';
+  if(match.practice&&view.nextRoundAt) return 'Round ending';
+  if(match.placementEndsAt) return timer('Placing',match.placementEndsAt);
+  if(match.matchEndsAt) return timer('Playing',match.matchEndsAt,480);
+  return 'Playing';
 }
 function tournamentDashboard(){
   let rank=0;
+  const currentMatches=new Map(view.matches.flatMap(match=>match.names.slice(0,match.practice?1:2).map(name=>[name,match])));
   const rows=view.table.map((p,i)=>{
-    if(i===0||p.points!==view.table[i-1].points)rank=i+1;
-    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td>${p.hits??0}</td><td>${p.sunk??0}</td><td><strong>${p.points}</strong></td></tr>`;
+    const previous=view.table[i-1];
+    if(!previous||p.points!==previous.points||p.hits!==previous.hits||p.sunk!==previous.sunk)rank=i+1;
+    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td>${p.shots??0}</td><td>${p.hits??0}</td><td>${p.sunk??0}</td><td><strong>${p.points}</strong></td>${view.status!=='complete'?`<td>${leagueMatchClock(currentMatches.get(p.name))}</td>`:''}</tr>`;
   }).join('');
-  return `<div class="tournament-layout"><div>${bracket(view.rounds,'championship','Championship tree')}${bracket(view.rounds,'consolation','Consolation matches')}</div>
-    <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Win: 5 × round number. Loss: 3 points. Computer practice: 0 points.</p>
-    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
+  return `<div class="tournament-layout"><div>${championshipTree(view.rounds,view.champion)}${bracket(view.rounds,'consolation','Consolation matches')}</div>
+    <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Shots, hits and ships sunk update during play. Finished matches award league points. Computer practice stays off the table.</p>
+    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Shots</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th>${view.status!=='complete'?'<th scope="col">Match timer</th>':''}</tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
 }
 function teacher(){
   const lobby=view.status==='lobby', complete=view.status==='complete';
@@ -174,6 +230,9 @@ function matchScoreboard(){
   const clock=view.matchEndsAt?timer('Match time left',view.matchEndsAt,480):'';
   return `<div class="bar"><p><strong>You</strong> · ${you.hits} hits · ${you.sunk} ships sunk</p><p><strong>${safe(view.opponent)}</strong> · ${opponent.hits} hits · ${opponent.sunk} ships sunk</p></div>${clock}`;
 }
+function fleetBoard(){
+  return board({title:'Your fleet',fleet:view.own??[],marks:view.ownMarks,isOwn:true});
+}
 function player(){
   if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
   const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance this round':''}${view.practice?' · Computer practice, no points':''}</p>`:'';
@@ -181,19 +240,19 @@ function player(){
   if((view.phase==='finished'&&view.round) || (view.practice&&view.nextRoundAt)){
     const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):'Round ending';
     return `<section class="panel"><h1>${title}</h1>${roundLabel}${matchScoreboard()}${intermissionTimer() ||
-      '<p>Waiting for the other matches to finish.</p>'}${view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>`;
+      '<p>Waiting for the other matches to finish.</p>'}${view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>${view.own?`<div class="fleet-review">${fleetBoard()}</div>`:''}`;
   }
   if(view.phase==='placement'){
-    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left',view.deadline)}</section>`;
+    if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left',view.deadline)}</section>${fleetBoard()}`;
     const step=placements.length;
     return `<section class="panel"><h1>Place your fleet</h1>${roundLabel}${timer('Placement time left',view.deadline)}<p>Opponent: ${safe(view.opponent)}</p><p>${step<4?`Place your ${names[step]} (${lengths[step]} squares).`:'Your fleet is ready to lock.'}</p><div class="bar"><button data-do="rotate">${vertical?'Vertical':'Horizontal'} · Rotate</button><button data-do="undo" ${step?'':'disabled'}>Undo ship</button><button data-do="auto">Auto-place and lock</button><button class="primary" data-do="lock" ${step===4?'':'disabled'}>Lock fleet</button></div></section>`+
-      board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':''});
+      board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':'',isOwn:true});
   }
   const question=view.question;
   const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
   return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${matchScoreboard()}${view.phase==='finished'?'':timer('Turn time left',Math.min(view.deadline,view.matchEndsAt??Infinity))}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
     <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
-    <div class="boards">${board({title:'Your fleet',fleet:view.own,marks:view.ownMarks,isOwn:true})}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
+    <div class="boards">${fleetBoard()}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
 }
 function render(){
   const focused=document.activeElement;
@@ -201,7 +260,12 @@ function render(){
   leave.hidden=!session;
   const course=view?.course ?? selectedCourse;
   courseLabel.textContent=course ? courses[course].board : '';
+  const scrollPositions=['.championship-scroll','.table-scroll'].map(selector=>[selector,app.querySelector(selector)?.scrollLeft]);
   app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
+  for(const [selector,left] of scrollPositions){
+    const region=app.querySelector(selector);
+    if(region&&left)region.scrollLeft=left;
+  }
   const slot=app.querySelector('#arcade-slot');
   if(arcade&&(!slot||arcadeRound!==view?.round)){
     arcade.dispose();
@@ -237,6 +301,8 @@ app.addEventListener('click',async event=>{
   if(!button)return;
   if(button.dataset.do==='toggle-ships'){
     shipsHidden=!shipsHidden;
+    session.shipsHidden=shipsHidden;
+    save(key,JSON.stringify(session));
     render();
     return;
   }
