@@ -5,6 +5,15 @@ const topics = {
 export {topics};
 
 export const courses = {
+  r13: {
+    title: 'KS3 Computing',
+    board: 'R13',
+    topics: {
+      '1': 'Digital Citizenship', '2': 'Computer Hardware',
+      '3': 'Computational Thinking', '4': 'Flowcharts'
+    },
+    filters: {}
+  },
   ocr: {
     title: 'GCSE Computer Science', board: 'OCR J277', topics,
     filters: { '1.': 'Paper 1', '2.': 'Paper 2' }
