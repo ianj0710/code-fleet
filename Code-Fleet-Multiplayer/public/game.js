@@ -12,7 +12,7 @@ const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)stora
 let session=null, selectedCourse=null;
 try{session=JSON.parse(read(key));}catch{}
 let clockOffset=0, arcade=null, arcadeRound=null;
-let view=null,last='',busy=false,placements=[],vertical=false;
+let view=null,last='',busy=false,placements=[],vertical=false, shipsHidden=false;
 const lengths=[5,4,3,2];
 const names=['Carrier','Cruiser','Frigate','Scout'];
 const invite=new URL(location.href).searchParams.get('room')??'';
@@ -28,7 +28,7 @@ leave.onclick=()=>{
   setSession(null);
 };
 function setSession(value){
-  session=value;view=null;last='';placements=[];vertical=false;
+  session=value;view=null;last='';placements=[];vertical=false;shipsHidden=false;
   save(key,value?JSON.stringify(value):null);
   status.textContent='';
   render();
@@ -84,7 +84,7 @@ function courseSetup(){
   ).join('');
   return `<form class="panel" id="create">
     <div class="bar topbar"><h2 tabindex="-1" id="course-heading">${title} · ${board}</h2><button type="button" data-change-course>Change course</button></div>
-    <label class="field">Game mode <select name="mode"><option value="single">Single round</option><option value="tournament">Tournament</option></select></label>
+    <label class="field">Game mode <select name="mode" required><option value="" selected disabled>Choose a game mode</option><option value="tournament">Tournament</option><option value="single">Single round</option></select></label>
     <p>Select the topics for every match.</p>
     <div class="bar">${shortcuts}<button type="button" data-filter="all">All topics</button></div>
     <div class="topics">${groups}</div><div class="bar"><button class="primary">Create room</button></div>
@@ -142,7 +142,7 @@ function cells(ship,length){
 }
 function board({title,fleet=[],marks={},action='',isOwn=false}){
   let squares='<span></span>'+Array.from('ABCDEFG',c=>`<span class="coord">${c}</span>`).join('');
-  const occupied=fleet.flat();
+  const occupied=isOwn&&shipsHidden?[]:fleet.flat();
   for(let i=0;i<49;i++){
     if(i%7===0)squares+=`<span class="coord">${i/7+1}</span>`;
     const mark=marks[i]??(occupied.includes(i)?'ship':'');
@@ -152,7 +152,7 @@ function board({title,fleet=[],marks={},action='',isOwn=false}){
     const content=`<span class="shot-icon" aria-hidden="true">${text}</span>`;
     squares+=action&&!marks[i]?`<button class="cell ${mark}" data-do="${action}" data-cell="${i}" aria-label="${label}">${content}</button>`:`<span class="cell ${mark}${impact}" role="img" aria-label="${label}">${content}</span>`;
   }
-  return `<section class="board ${action==='fire'?'target':''}"><h2>${safe(title)}</h2><div class="grid">${squares}</div></section>`;
+  return `<section class="board ${action==='fire'?'target':''}"><h2>${safe(title)}</h2>${isOwn?`<div class="bar"><button type="button" data-do="toggle-ships" aria-pressed="${shipsHidden}">Hide ships</button></div>`:''}<div class="grid">${squares}</div></section>`;
 }
 function timer(label, deadline, limit=60){
   return `<p class="turn-timer">${label} <span data-deadline="${deadline}" data-limit="${limit}" role="timer"></span></p>`;
@@ -216,12 +216,25 @@ function render(){
 app.addEventListener('submit',event=>{
   event.preventDefault();
   const data=new FormData(event.target);
-  if(event.target.id==='create')run('create',{course:selectedCourse,topics:data.getAll('topics'),tournament:data.get('mode')==='tournament'});
+  if(event.target.id==='create'){
+    const mode=data.get('mode');
+    if(mode!=='tournament'&&mode!=='single'){
+      event.target.reportValidity();
+      return;
+    }
+    run('create',{course:selectedCourse,topics:data.getAll('topics'),tournament:mode==='tournament'});
+  }
   if(event.target.id==='join')run('join',{code:data.get('code').trim().toUpperCase(),name:data.get('nickname')});
 });
 app.addEventListener('click',async event=>{
   const button=event.target.closest('button');
-  if(!button||busy)return;
+  if(!button)return;
+  if(button.dataset.do==='toggle-ships'){
+    shipsHidden=!shipsHidden;
+    render();
+    return;
+  }
+  if(busy)return;
   if (button.dataset.course || button.hasAttribute('data-change-course')) {
     const joinFields = new FormData(app.querySelector('#join'));
     selectedCourse = button.dataset.course ?? null;
