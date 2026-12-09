@@ -111,3 +111,57 @@ tbody th{overflow-wrap:anywhere;max-width:22ch}
 .fleet-review {max-width:440px;margin-top:14px}
 
 [data-do="toggle-ships"][aria-pressed="true"] {background:var(--accent);color:var(--on-accent)}
+
+/* Christmas decorations */
+header strong {
+  position: relative;
+  display: inline-block;
+}
+header strong::before {
+  content: "";
+  position: absolute;
+  top: -.63em;
+  left: -.44em;
+  width: 1em;
+  height: .72em;
+  transform: rotate(-22deg);
+  background:
+    radial-gradient(circle at 90% 37%, #fff 0 14%, transparent 16%),
+    linear-gradient(#fafcff, #fafcff) 0 100% / 88% 26% no-repeat,
+    radial-gradient(ellipse at 53% 100%, #d72547 0 61%, transparent 64%) 0 0 / 92% 92% no-repeat;
+  filter: drop-shadow(0 1px 1px #18263355);
+  pointer-events: none;
+}
+header strong::after {
+  content: "🎄" / "";
+  display: inline-block;
+  margin-inline-start: .42em;
+  font-size: .9em;
+  vertical-align: .06em;
+}
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset-block: 0;
+  width: min(5vw, 70px);
+  pointer-events: none;
+  z-index: 1;
+  background-image:
+    radial-gradient(circle, #fff 0 1.7px, #719bc383 2px, transparent 3px),
+    radial-gradient(circle, #fff 0 1px, #719bc377 1.5px, transparent 2.5px),
+    radial-gradient(circle, #fff 0 1.2px, #719bc366 1.6px, transparent 2.5px);
+  background-size: 43px 113px, 31px 157px, 57px 191px;
+  background-position: 2px -18px, 13px -47px, -14px -22px;
+  opacity: .72;
+  animation: christmas-snow 11s linear infinite;
+}
+body::before {inset-inline-start: 0}
+body::after {inset-inline-end: 0;animation-delay: -4s}
+@keyframes christmas-snow {
+  to {background-position: 2px 95px, 13px 110px, -14px 169px}
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {animation: none}
+}
