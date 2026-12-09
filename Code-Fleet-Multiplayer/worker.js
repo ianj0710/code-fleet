@@ -102,6 +102,7 @@ function matchScores(match) {
     const fleet = match.fleets[side] ?? [];
     const hits = new Set(match.shots[side]);
     return {
+      correct: match.correctAnswers?.[1-side] ?? 0,
       shots: hits.size,
       hits: fleet.flat().filter(cell=>hits.has(cell)).length,
       sunk: fleet.filter(ship=>ship.every(cell=>hits.has(cell))).length
@@ -110,12 +111,26 @@ function matchScores(match) {
 }
 function finishTimedMatch(match) {
   const [a,b] = matchScores(match);
-  const lead = a.hits-b.hits || a.sunk-b.sunk;
-  match.winner = lead > 0 ? 0 : lead < 0 ? 1 : randomInt(2);
+  const comparableAnswers = scored(match);
+  const correctLead = comparableAnswers ? a.correct-b.correct : 0;
+  const hitLead = a.hits-b.hits;
+  const [first,second] = match.answerTimes ?? [];
+  const speedLead = comparableAnswers && first?.count===a.correct && second?.count===b.correct
+    ? second.ms-first.ms : 0;
+  const lead = correctLead || hitLead || speedLead;
+  match.draw = lead===0;
+  const needsAdvancement = match.lane==='championship' && scored(match);
+  match.winner = match.draw ? (needsAdvancement ? randomInt(2) : null) : (lead > 0 ? 0 : 1);
   match.phase = 'finished';
   match.impact = null;
-  const reason = a.hits!==b.hits ? 'on hits' : a.sunk!==b.sunk ? 'on ships sunk' : 'by a random draw after a tie';
-  match.note = `Time is up. ${match.names[match.winner]} won ${reason}.`;
+  if (match.draw) {
+    match.note = needsAdvancement
+      ? `Time is up. Match drawn. ${match.names[match.winner]} advances by random draw.`
+      : 'Time is up. Match drawn.';
+  } else {
+    const reason = correctLead ? 'correct answers' : hitLead ? 'hits' : 'faster correct answers';
+    match.note = `Time is up. ${match.names[match.winner]} won on ${reason}.`;
+  }
   match.revision++;
 }
 function nextQuestion(room, match) {
@@ -192,28 +207,37 @@ function pair(players,lane,byeId=null) {
   return matches;
 }
 const scored = match=>match.ids[1]!==null;
+const championshipBye = match=>match.lane==='championship'&&!scored(match);
 const roundReady = room=>room.matches.filter(scored).every(m=>m.phase==='finished');
 function matchSummary(m) {
-  return {names:m.names,lane:m.lane,bye:m.bye,practice:!scored(m),phase:m.phase,
-    winner:m.phase==='finished'?m.names[m.winner]:null,
+  return {names:m.names,lane:m.lane,bye:championshipBye(m),practice:!scored(m),phase:m.phase,draw:m.draw===true,
+    winner:championshipBye(m)?m.names[0]:m.phase==='finished'&&m.winner!==null?m.names[m.winner]:null,
     placementEndsAt:m.phase==='placement'?m.deadline:undefined,
     matchEndsAt:m.phase!=='finished'?m.endsAt:undefined};
 }
 function standings(room) {
-  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0,shots:0,hits:0,sunk:0}]));
+  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0,correct:0,shots:0,hits:0,sunk:0}]));
   const tally = (matches,round)=>{
     for (const m of matches) {
-      if (!scored(m)) continue;
       const totals = m.scores ?? (m.fleets ? matchScores(m) : null);
       m.ids.forEach((id,i)=>{
+        if (id===null) return;
         const entry=scores[id];
+        const correct=totals?.[i].correct??0;
+        entry.correct+=correct;
+        entry.points+=correct;
         entry.shots+=totals?.[i].shots??0;
         entry.hits+=totals?.[i].hits??0;
         entry.sunk+=totals?.[i].sunk??0;
         if (m.phase!=='finished') return;
         entry.played++;
-        if (i===m.winner) entry.wins++;
-        entry.points+=i===m.winner?round*5:3;
+        if (m.draw) entry.points+=3;
+        else if (i!==m.winner) entry.points+=2;
+        else {
+          entry.wins++;
+          if (m.lane==='consolation') entry.points+=3;
+          else if (scored(m)||round===1) entry.points+=5;
+        }
       });
     }
   };
@@ -231,13 +255,13 @@ function beginRound(room, contenders, previous) {
     championshipBye=shuffle(contenders).sort((a,b)=>byeTotals[a.id]-byeTotals[b.id])[0].id;
   }
   const contenderIds=new Set(contenders.map(p=>p.id));
-  const wonLast=new Set(previous.filter(m=>scored(m)&&m.phase==='finished'&&m.lane==='consolation').map(m=>m.ids[m.winner]));
+  const wonLast=new Set(previous.filter(m=>scored(m)&&m.phase==='finished'&&!m.draw&&m.lane==='consolation').map(m=>m.ids[m.winner]));
   const consolation=shuffle(room.players.filter(p=>!contenderIds.has(p.id))).sort((a,b)=>Number(wonLast.has(b.id))-Number(wonLast.has(a.id)));
   room.matches=[...pair(contenders,'championship',championshipBye),...pair(consolation,'consolation')];
 }
 function finishRound(room) {
   const previous=room.matches;
-  const winners = previous.filter(m=>m.lane==='championship').map(m=>m.ids[m.bye?0:m.winner]);
+  const winners = previous.filter(m=>m.lane==='championship').map(m=>m.ids[championshipBye(m)?0:m.winner]);
   const summary = previous.map(m=>{
     const {winner:result,placementEndsAt,matchEndsAt,...details}=matchSummary(m);
     return {...details,phase:!scored(m)&&m.phase!=='finished'?'closed':m.phase,
@@ -287,14 +311,14 @@ function teacherView(room) {
 function playerView(room, player) {
   const course = room.course ?? 'ocr';
   const match = room.matches.find(game=>game.ids.includes(player.id));
-  if (!match) return {course,status:room.status,count:room.players.length,name:player.name,champion:room.champion};
+  if (!match) return {course,status:room.status,tournament:room.tournament,count:room.players.length,name:player.name,champion:room.champion};
   const side = match.ids.indexOf(player.id), other = 1 - side;
   const own = match.fleets[side], enemy = match.fleets[other];
   const scores = room.tournament ? matchScores(match) : null;
   const view = {
     course,status:room.status,name:player.name,opponent:match.names[other],
     round:room.round,nextRoundAt:room.nextRoundAt,final:room.nextRoundAt?isFinalRound(room):undefined,
-    lane:match.lane,practice:!scored(match),bye:match.bye,
+    lane:match.lane,practice:!scored(match),bye:championshipBye(match),
     phase:match.phase,revision:match.revision,mine:match.turn===side,
     matchEndsAt:match.phase==='finished'?null:match.endsAt,
     scores:scores?[scores[side],scores[other]]:undefined,
@@ -302,7 +326,8 @@ function playerView(room, player) {
     ready:Boolean(own),own,ownMarks:own?marks(own,match.shots[side]):{},
     enemyMarks:enemy?marks(enemy,match.shots[other]):{},
     note:match.note,impact:match.impact && {...match.impact,own:match.impact.side===side},
-    won:match.phase==='finished'&&match.winner===side
+    draw:match.draw===true,
+    won:match.phase==='finished'&&!match.draw&&match.winner===side
   };
   if(match.phase==='question' && view.mine) {
     const {prompt,topic} = bank[match.question];
@@ -338,8 +363,8 @@ export class Room {
         if (room.status!=='lobby') return fail('Matches have already started.',409);
         if (room.players.length>=40) return fail('This room is full.',409);
         const name=typeof data.name==='string'?data.name.trim().slice(0,24):'';
-        if (!name) return fail('Enter a nickname.');
-        if (room.players.some(p=>p.name.toLowerCase()===name.toLowerCase())) return fail('That nickname is already in use.',409);
+        if (!name) return fail('Enter your initials.');
+        if (room.players.some(p=>p.name.toLowerCase()===name.toLowerCase())) return fail('Those initials are already in use. Add a number and try again.',409);
         const player={name,id:token(),token:token()};
         room.players.push(player);
         await storage.put('room',room);
@@ -390,7 +415,14 @@ export class Room {
           const correct=match.options[data.choice]===q.answer;
           match.note=correct?`Correct. ${q.explanation}`:`${player.name} missed the question. Correct answer: ${q.answer}. ${q.explanation}`;
           match.impact=null;
-          if(correct) match.phase='fire';
+          if(correct) {
+            const answers=match.correctAnswers ??= [0,0];
+            answers[side]++;
+            const times=match.answerTimes ??= [{ms:0,count:0},{ms:0,count:0}];
+            times[side].ms+=Math.max(0,now-(match.deadline-phaseLimit));
+            times[side].count++;
+            match.phase='fire';
+          }
           else {match.turn=1-side;advance(room,match);}
         } else if (side===match.turn && action==='fire' && match.phase==='fire') {
           const i=data.index;
