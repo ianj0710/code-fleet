@@ -102,6 +102,7 @@ function matchScores(match) {
     const fleet = match.fleets[side] ?? [];
     const hits = new Set(match.shots[side]);
     return {
+      shots: hits.size,
       hits: fleet.flat().filter(cell=>hits.has(cell)).length,
       sunk: fleet.filter(ship=>ship.every(cell=>hits.has(cell))).length
     };
@@ -194,16 +195,19 @@ const scored = match=>match.ids[1]!==null;
 const roundReady = room=>room.matches.filter(scored).every(m=>m.phase==='finished');
 function matchSummary(m) {
   return {names:m.names,lane:m.lane,bye:m.bye,practice:!scored(m),phase:m.phase,
-    winner:m.phase==='finished'?m.names[m.winner]:null};
+    winner:m.phase==='finished'?m.names[m.winner]:null,
+    placementEndsAt:m.phase==='placement'?m.deadline:undefined,
+    matchEndsAt:m.phase!=='finished'?m.endsAt:undefined};
 }
 function standings(room) {
-  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0,hits:0,sunk:0}]));
+  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0,shots:0,hits:0,sunk:0}]));
   const tally = (matches,round)=>{
     for (const m of matches) {
       if (!scored(m)) continue;
       const totals = m.scores ?? (m.fleets ? matchScores(m) : null);
       m.ids.forEach((id,i)=>{
         const entry=scores[id];
+        entry.shots+=totals?.[i].shots??0;
         entry.hits+=totals?.[i].hits??0;
         entry.sunk+=totals?.[i].sunk??0;
         if (m.phase!=='finished') return;
@@ -215,7 +219,7 @@ function standings(room) {
   };
   for (const previous of room.history) tally(previous.matches,previous.number);
   if(room.status!=='complete') tally(room.matches,room.round);
-  return Object.values(scores).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name));
+  return Object.values(scores).sort((a,b)=>b.points-a.points||b.hits-a.hits||b.sunk-a.sunk||a.name.localeCompare(b.name));
 }
 function beginRound(room, contenders, previous) {
   let championshipBye=null;
@@ -235,7 +239,7 @@ function finishRound(room) {
   const previous=room.matches;
   const winners = previous.filter(m=>m.lane==='championship').map(m=>m.ids[m.bye?0:m.winner]);
   const summary = previous.map(m=>{
-    const {winner:result,...details}=matchSummary(m);
+    const {winner:result,placementEndsAt,matchEndsAt,...details}=matchSummary(m);
     return {...details,phase:!scored(m)&&m.phase!=='finished'?'closed':m.phase,
       ids:m.ids,winner:m.winner,result,scores:matchScores(m)};
   });
