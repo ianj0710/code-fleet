@@ -1,3 +1,4 @@
+import {r13Questions} from './r13-questions.js';
 import {courses, topicKey} from './public/topics.js';
 import {businessQuestions} from './business-questions.js';
 
@@ -200,6 +201,11 @@ for (const [eduqas, edexcel, prompt, answer, ...rest] of businessQuestions) {
     if (!Object.hasOwn(courses[course].topics, topic)) throw new Error('Invalid Business topic');
     bank.push({topic: topicKey(course, topic), prompt, answer, options, explanation});
   }
+}
+
+for (const [id, rows] of Object.entries(r13Questions)) {
+  if (!Object.hasOwn(courses.r13.topics, id)) throw new Error('Invalid R13 topic');
+  bank.push(...readQuestions({[topicKey('r13', id)]: rows}));
 }
 
 export {bank};
