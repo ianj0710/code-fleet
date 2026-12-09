@@ -4,6 +4,7 @@ import {courses, topicKey} from './public/topics.js';
 const lengths = [5, 4, 3, 2];
 const size = 7;
 const phaseLimit = 60_000;
+const tournamentMatchLimit = 8 * 60_000;
 const intermissionLimit = 30_000;
 const lifetime = 8 * 60 * 60 * 1000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -96,6 +97,26 @@ function marks(fleet, shots) {
     return [cell,ship ? sunk(ship,shots) ? 'sunk' : 'hit' : 'miss'];
   }));
 }
+function matchScores(match) {
+  return [1, 0].map(side => {
+    const fleet = match.fleets[side] ?? [];
+    const hits = new Set(match.shots[side]);
+    return {
+      hits: fleet.flat().filter(cell=>hits.has(cell)).length,
+      sunk: fleet.filter(ship=>ship.every(cell=>hits.has(cell))).length
+    };
+  });
+}
+function finishTimedMatch(match) {
+  const [a,b] = matchScores(match);
+  const lead = a.hits-b.hits || a.sunk-b.sunk;
+  match.winner = lead > 0 ? 0 : lead < 0 ? 1 : randomInt(2);
+  match.phase = 'finished';
+  match.impact = null;
+  const reason = a.hits!==b.hits ? 'on hits' : a.sunk!==b.sunk ? 'on ships sunk' : 'by a random draw after a tie';
+  match.note = `Time is up. ${match.names[match.winner]} won ${reason}.`;
+  match.revision++;
+}
 function nextQuestion(room, match) {
   const eligible = bank.map((q,i)=>room.topics.includes(q.topic)?i:-1).filter(i=>i>=0);
   let unused = eligible.filter(i=>!match.used.includes(i));
@@ -108,7 +129,9 @@ function nextQuestion(room, match) {
   if (pupil && !pupil.seen?.includes(match.question)) (pupil.seen ??= []).push(match.question);
   match.options = shuffle(bank[match.question].options);
   match.phase = 'question';
-  match.deadline = Date.now() + phaseLimit;
+  const now = Date.now();
+  if (room.tournament) match.endsAt ??= now + tournamentMatchLimit;
+  match.deadline = now + phaseLimit;
 }
 function shoot(match, index) {
   const opponent = 1 - match.turn;
@@ -134,6 +157,7 @@ function advance(room,match) {
 }
 function expire(room, match, now) {
   if (match.phase === 'finished') return false;
+  if (match.endsAt && now >= match.endsAt) { finishTimedMatch(match); return true; }
   if (!match.deadline) { match.deadline = now + phaseLimit; return true; }
   if (now < match.deadline) return false;
   match.impact = null;
@@ -173,12 +197,16 @@ function matchSummary(m) {
     winner:m.phase==='finished'?m.names[m.winner]:null};
 }
 function standings(room) {
-  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0}]));
+  const scores = Object.fromEntries(room.players.map(p=>[p.id,{name:p.name,played:0,wins:0,points:0,hits:0,sunk:0}]));
   const tally = (matches,round)=>{
     for (const m of matches) {
-      if (!scored(m) || m.phase!=='finished') continue;
+      if (!scored(m)) continue;
+      const totals = m.scores ?? (m.fleets ? matchScores(m) : null);
       m.ids.forEach((id,i)=>{
         const entry=scores[id];
+        entry.hits+=totals?.[i].hits??0;
+        entry.sunk+=totals?.[i].sunk??0;
+        if (m.phase!=='finished') return;
         entry.played++;
         if (i===m.winner) entry.wins++;
         entry.points+=i===m.winner?round*5:3;
@@ -209,7 +237,7 @@ function finishRound(room) {
   const summary = previous.map(m=>{
     const {winner:result,...details}=matchSummary(m);
     return {...details,phase:!scored(m)&&m.phase!=='finished'?'closed':m.phase,
-      ids:m.ids,winner:m.winner,result};
+      ids:m.ids,winner:m.winner,result,scores:matchScores(m)};
   });
   room.history.push({number:room.round,matches:summary});
   if(winners.length===1) {
@@ -236,7 +264,11 @@ function updateTournament(room, now) {
 const isFinalRound = room => room.matches.filter(m=>m.lane==='championship').length === 1;
 async function saveRoom(storage, room) {
   await storage.put('room',room);
-  const alarmAt = Math.min(room.nextRoundAt ?? room.expires, room.expires);
+  const matchAlarms = (room.status==='playing'&&room.tournament ? room.matches : [])
+    .filter(match=>match.phase!=='finished')
+    .map(match=>match.phase==='placement'?match.deadline:match.endsAt)
+    .filter(Number.isFinite);
+  const alarmAt = Math.min(room.nextRoundAt ?? room.expires, room.expires, ...matchAlarms);
   if (await storage.getAlarm() !== alarmAt) await storage.setAlarm(alarmAt);
 }
 function teacherView(room) {
@@ -254,11 +286,14 @@ function playerView(room, player) {
   if (!match) return {course,status:room.status,count:room.players.length,name:player.name,champion:room.champion};
   const side = match.ids.indexOf(player.id), other = 1 - side;
   const own = match.fleets[side], enemy = match.fleets[other];
+  const scores = room.tournament ? matchScores(match) : null;
   const view = {
     course,status:room.status,name:player.name,opponent:match.names[other],
     round:room.round,nextRoundAt:room.nextRoundAt,final:room.nextRoundAt?isFinalRound(room):undefined,
     lane:match.lane,practice:!scored(match),bye:match.bye,
     phase:match.phase,revision:match.revision,mine:match.turn===side,
+    matchEndsAt:match.phase==='finished'?null:match.endsAt,
+    scores:scores?[scores[side],scores[other]]:undefined,
     deadline:match.phase==='finished'?null:match.deadline,draft:match.phase==='placement'?match.drafts?.[side]??[]:undefined,
     ready:Boolean(own),own,ownMarks:own?marks(own,match.shots[side]):{},
     enemyMarks:enemy?marks(enemy,match.shots[other]):{},
@@ -351,7 +386,7 @@ export class Room {
           const correct=match.options[data.choice]===q.answer;
           match.note=correct?`Correct. ${q.explanation}`:`${player.name} missed the question. Correct answer: ${q.answer}. ${q.explanation}`;
           match.impact=null;
-          if(correct) { match.phase='fire'; match.deadline=Date.now()+phaseLimit; }
+          if(correct) match.phase='fire';
           else {match.turn=1-side;advance(room,match);}
         } else if (side===match.turn && action==='fire' && match.phase==='fire') {
           const i=data.index;
@@ -361,8 +396,8 @@ export class Room {
         } else return fail('That action is unavailable now.',409);
         match.revision++;
       } else return fail('That action is unavailable now.',409);
-      if (updateTournament(room,Date.now())) await saveRoom(storage,room);
-      else await storage.put('room',room);
+      updateTournament(room,Date.now());
+      await saveRoom(storage,room);
       return reply(snapshot());
     });
   }
@@ -375,6 +410,7 @@ export class Room {
         await storage.deleteAll();
         return;
       }
+      for (const match of room.matches ?? []) expire(room,match,now);
       updateTournament(room,now);
       await saveRoom(storage,room);
     });
