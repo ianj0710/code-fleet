@@ -91,12 +91,13 @@ function courseSetup(){
   </form>`;
 }
 function welcome(){
-  const join=`<form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Nickname<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form>`;
+  const join=`<form class="panel" id="join"><h2>Join a room</h2><label class="field">Room code<input type="text" name="code" required maxlength="7" pattern="[A-Ha-hJ-Nj-nP-Zp-z2-9]{7}" value="${safe(invite)}"></label><label class="field">Initials<input type="text" name="nickname" required maxlength="24" autocomplete="off"></label><button class="primary">Join room</button></form>`;
   return `<h1>Classroom multiplayer</h1><p class="muted setup-intro">Answer a question correctly to earn a shot.</p><div class="layout">${join}${invite ? '' : courseSetup()}</div>`;
 }
 function matchLabel(match){
-  if(match.bye) return 'Advances · computer practice';
-  if(match.practice) return 'Computer practice · no points';
+  if(match.bye) return 'Advances by bye';
+  if(match.draw) return match.winner?`Draw · ${match.winner} advances`:'Draw';
+  if(match.practice) return match.winner?`${match.winner} won`:'Computer match';
   if(match.winner) return `${match.winner} won`;
   return match.phase==='placement'?'Placing ships':'Playing';
 }
@@ -151,7 +152,7 @@ function championshipTree(rounds,champion){
     return `<path d="M ${fromX} ${node.y+64} H ${mid} V ${to.y+64} H ${toX}"/>`;
   })).join('');
   const cards=levels.flatMap(level=>level.nodes.map(node=>
-    `<article class="bracket-match" style="left:${node.x-cardWidth/2}px;top:${node.y}px"><small>Match ${node.index+1}</small>${node.match.names.map(name=>`<div class="bracket-player"><strong title="${safe(name)}">${safe(name)}</strong></div>`).join('')}<small class="bracket-result">${safe(matchLabel(node.match))}</small></article>`
+    `<article class="bracket-match" style="left:${node.x-cardWidth/2}px;top:${node.y}px"><small>Match ${node.index+1}</small>${node.match.names.slice(0,node.match.bye?1:2).map(name=>`<div class="bracket-player"><strong title="${safe(name)}">${safe(name)}</strong></div>`).join('')}<small class="bracket-result">${safe(matchLabel(node.match))}</small></article>`
   )).join('');
   const championTop=top+(slots-1)*row/2+(hasFinal?144:58);
   return `<section class="panel"><h2>Championship tree</h2><div class="championship-scroll" role="region" aria-label="Championship bracket" tabindex="0">
@@ -174,11 +175,11 @@ function tournamentDashboard(){
   const rows=view.table.map((p,i)=>{
     const previous=view.table[i-1];
     if(!previous||p.points!==previous.points||p.hits!==previous.hits||p.sunk!==previous.sunk)rank=i+1;
-    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td>${p.shots??0}</td><td>${p.hits??0}</td><td>${p.sunk??0}</td><td><strong>${p.points}</strong></td>${view.status!=='complete'?`<td>${leagueMatchClock(currentMatches.get(p.name))}</td>`:''}</tr>`;
+    return `<tr><td>${rank}</td><th scope="row">${safe(p.name)}</th><td>${p.played}</td><td>${p.wins}</td><td>${p.correct??0}</td><td>${p.shots??0}</td><td>${p.hits??0}</td><td>${p.sunk??0}</td><td><strong>${p.points}</strong></td>${view.status!=='complete'?`<td>${leagueMatchClock(currentMatches.get(p.name))}</td>`:''}</tr>`;
   }).join('');
   return `<div class="tournament-layout"><div>${championshipTree(view.rounds,view.champion)}${bracket(view.rounds,'consolation','Consolation matches')}</div>
-    <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Shots, hits and ships sunk update during play. Finished matches award league points. Computer practice stays off the table.</p>
-    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Shots</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th>${view.status!=='complete'?'<th scope="col">Match timer</th>':''}</tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
+    <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Each correct answer earns 1 point. Match bonuses are 5 for a championship win against a pupil or a Round 1 computer win, 3 for a consolation win or a draw, and 2 for a completed loss.</p><p class="muted">At time up, pupil matches compare correct answers, hits, then total time on correct answers. An exact championship tie is decided by a random draw for advancement. Computer matches compare hits.</p>
+    <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Correct</th><th scope="col">Shots</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th>${view.status!=='complete'?'<th scope="col">Match timer</th>':''}</tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
 }
 function teacher(){
   const lobby=view.status==='lobby', complete=view.status==='complete';
@@ -228,19 +229,48 @@ function matchScoreboard(){
   if (!view.scores) return '';
   const [you,opponent]=view.scores;
   const clock=view.matchEndsAt?timer('Match time left',view.matchEndsAt,480):'';
-  return `<div class="bar"><p><strong>You</strong> · ${you.hits} hits · ${you.sunk} ships sunk</p><p><strong>${safe(view.opponent)}</strong> · ${opponent.hits} hits · ${opponent.sunk} ships sunk</p></div>${clock}`;
+  return `<div class="bar"><p><strong>You</strong> · ${you.correct??0} correct · ${you.hits} hits · ${you.sunk} ships sunk</p><p><strong>${safe(view.opponent)}</strong> · ${opponent.hits} hits · ${opponent.sunk} ships sunk</p></div>${clock}`;
 }
 function fleetBoard(){
   return board({title:'Your fleet',fleet:view.own??[],marks:view.ownMarks,isOwn:true});
 }
+function waitingRoom(){
+  const tournament=view.tournament===true;
+  const points=tournament?`<section class="panel"><h2>League points</h2>
+    <div class="table-scroll"><table><thead><tr><th scope="col">How you earn points</th><th scope="col">Points</th></tr></thead><tbody>
+      <tr><th scope="row">Each correct answer, including against the computer</th><td>1</td></tr>
+      <tr><th scope="row">Championship win against a pupil</th><td>5</td></tr>
+      <tr><th scope="row">Round 1 win against the computer</th><td>5</td></tr>
+      <tr><th scope="row">Consolation win</th><td>3</td></tr>
+      <tr><th scope="row">Draw</th><td>3 per pupil</td></tr>
+      <tr><th scope="row">Completed loss</th><td>2</td></tr>
+    </tbody></table></div>
+    <p class="muted">Match bonuses are added to your answer points. A later-round championship win against the computer earns answer points only. If the next round cuts a computer match short, you keep your answer points.</p>
+  </section>`:'';
+  const draws=tournament?`<section class="panel"><h2>What happens when time runs out?</h2>
+    <p>If neither pupil has sunk the other fleet, the game compares:</p>
+    <ol><li>Most correct answers</li><li>Most hits</li><li>Shortest total time spent on correct answers</li></ol>
+    <p>If all three are tied, both pupils get 3 points for the draw. In the championship, a random draw decides who advances.</p>
+    <p>Computer matches use hits at time up. A championship bye advances you regardless of the computer result.</p>
+  </section>`:'';
+  return `<section class="panel"><h1>Waiting for your teacher</h1>
+    <p>${safe(view.name)} joined room <strong>${safe(session.code)}</strong>. ${view.count} joined.</p>
+  </section>
+  <section class="panel"><h2>How to play</h2><ol>
+    <li><strong>Place your four ships in 60 seconds.</strong> Use Rotate to turn a ship and Lock fleet when you’re ready. Choose Auto-place and lock for a random fleet. The game places any remaining ships when the timer reaches zero.</li>
+    <li><strong>Answer and fire in one 60-second turn.</strong> A correct answer unlocks a shot using the time still on the clock. A wrong answer or timeout passes play to your opponent.</li>
+    <li><strong>Sink all four opposing ships to win.</strong> Use Hide ships on your board if you want to conceal your unhit ships from nearby classmates.</li>
+  </ol>${tournament?'<p><strong>Tournament matches have an eight-minute clock</strong> once both fleets are ready. After all pupil matches finish, a 30-second countdown starts the next round or opens the final results.</p>':''}</section>
+  ${points}${draws}`;
+}
 function player(){
   if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
-  const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance this round':''}${view.practice?' · Computer practice, no points':''}</p>`:'';
-  if(view.status==='lobby')return `<section class="panel"><h1>Waiting for your teacher</h1><p>${safe(view.name)} joined room ${safe(session.code)}. ${view.count} joined.</p></section>`;
+  const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance by bye':''}${view.practice?' · Computer match':''}</p>`:'';
+  if(view.status==='lobby')return waitingRoom();
   if((view.phase==='finished'&&view.round) || (view.practice&&view.nextRoundAt)){
-    const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):'Round ending';
+    const title=view.bye?'You advance by bye':view.phase==='finished'?(view.draw?'Match drawn':view.won?'You won':'Your opponent won'):'Round ending';
     return `<section class="panel"><h1>${title}</h1>${roundLabel}${matchScoreboard()}${intermissionTimer() ||
-      '<p>Waiting for the other matches to finish.</p>'}${view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>${view.own?`<div class="fleet-review">${fleetBoard()}</div>`:''}`;
+      '<p>Waiting for the other matches to finish.</p>'}${view.bye?'<p>Your computer practice result does not affect your place in the championship.</p>':view.note&&view.phase==='finished'?`<p class="feedback">${safe(view.note)}</p>`:''}</section><div id="arcade-slot"></div>${view.own?`<div class="fleet-review">${fleetBoard()}</div>`:''}`;
   }
   if(view.phase==='placement'){
     if(view.ready)return `<section class="panel"><h1>Fleet locked</h1>${roundLabel}<p>Waiting for ${safe(view.opponent)} to place their ships.</p>${timer('Placement time left',view.deadline)}</section>${fleetBoard()}`;
@@ -249,7 +279,7 @@ function player(){
       board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':'',isOwn:true});
   }
   const question=view.question;
-  const title=view.phase==='finished'?(view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
+  const title=view.phase==='finished'?(view.draw?'Match drawn':view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
   return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${matchScoreboard()}${view.phase==='finished'?'':timer('Turn time left',Math.min(view.deadline,view.matchEndsAt??Infinity))}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
     <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
     <div class="boards">${fleetBoard()}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
