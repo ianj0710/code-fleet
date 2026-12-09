@@ -139,29 +139,36 @@ header strong::after {
   font-size: .9em;
   vertical-align: .06em;
 }
-body::before,
-body::after {
+/* Snowflakes stay outside the main content area. */
+html::before,
+html::after {
   content: "";
   position: fixed;
   inset-block: 0;
-  width: min(5vw, 70px);
+  width: min(6vw, 86px);
   pointer-events: none;
   z-index: 1;
-  background-image:
-    radial-gradient(circle, #fff 0 1.7px, #719bc383 2px, transparent 3px),
-    radial-gradient(circle, #fff 0 1px, #719bc377 1.5px, transparent 2.5px),
-    radial-gradient(circle, #fff 0 1.2px, #719bc366 1.6px, transparent 2.5px);
-  background-size: 43px 113px, 31px 157px, 57px 191px;
-  background-position: 2px -18px, 13px -47px, -14px -22px;
-  opacity: .72;
-  animation: christmas-snow 11s linear infinite;
+  background-image: url("./snowflake.png"), url("./snowflake.png"), url("./snowflake.png");
+  background-size: 38px 134px, 28px 191px, 42px 253px;
+  background-position: 0 -29px, 17px -62px, -9px -107px;
+  opacity: .86;
+  animation: christmas-snow 12s linear infinite;
 }
-body::before {inset-inline-start: 0}
-body::after {inset-inline-end: 0;animation-delay: -4s}
+html::before {inset-inline-start:0}
+html::after {inset-inline-end:0;animation-delay:-5s}
 @keyframes christmas-snow {
-  to {background-position: 2px 95px, 13px 110px, -14px 169px}
+  to {background-position:0 105px,17px 129px,-9px 146px}
+}
+
+/* Keep the winter silhouette behind the game and away from the controls. */
+body {
+  background-image:url("./winter-scene.png");
+  background-position:center bottom;
+  background-repeat:no-repeat;
+  background-size:max(100%, 900px) auto;
+  background-attachment:fixed;
 }
 @media (prefers-reduced-motion: reduce) {
-  body::before,
-  body::after {animation: none}
+  html::before,
+  html::after {animation:none}
 }
