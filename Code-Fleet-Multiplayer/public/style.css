@@ -172,3 +172,25 @@ body {
   html::before,
   html::after {animation:none}
 }
+
+.business-play-layout {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(220px,270px);
+  gap:14px;
+  align-items:start;
+}
+.business-calculator input,.business-calculator select {
+  display:block;
+  width:100%;
+  margin-top:.3rem;
+  padding:8px;
+  font:inherit;
+  color:inherit;
+  background:var(--control);
+  border:1px solid var(--border);
+  border-radius:5px;
+}
+.business-calculator output {overflow-wrap:anywhere}
+@media(max-width:740px) {
+  .business-play-layout {grid-template-columns:minmax(0,1fr)}
+}

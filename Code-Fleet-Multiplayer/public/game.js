@@ -11,7 +11,7 @@ const read=key=>{try{return storageFor(key).getItem(key);}catch{return null;}};
 const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)storage.removeItem(key);else storage.setItem(key,value);}catch{}};
 let session=null, selectedCourse=null;
 try{session=JSON.parse(read(key));}catch{}
-let clockOffset=0, arcade=null, arcadeRound=null;
+let clockOffset=0, arcade=null, arcadeRound=null, calculator=null;
 let view=null,last='',busy=false,placements=[],vertical=false, shipsHidden=session?.shipsHidden===true;
 const lengths=[5,4,3,2];
 const names=['Carrier','Cruiser','Frigate','Scout'];
@@ -28,6 +28,7 @@ leave.onclick=()=>{
   setSession(null);
 };
 function setSession(value){
+  calculator=null;
   session=value;view=null;last='';placements=[];vertical=false;shipsHidden=false;
   save(key,value?JSON.stringify(value):null);
   status.textContent='';
@@ -263,6 +264,33 @@ function waitingRoom(){
   </ol>${tournament?'<p><strong>Tournament matches have an eight-minute clock</strong> once both fleets are ready. After all pupil matches finish, a 30-second countdown starts the next round or opens the final results.</p>':''}</section>
   ${points}${draws}`;
 }
+function createCalculator(){
+  const form=document.createElement('form');
+  form.className='panel business-calculator';
+  form.innerHTML=`<h2>Calculator</h2>
+    <label class="field">First number<input name="first" type="number" step="any" inputmode="decimal" required></label>
+    <label class="field">Operation<select name="operation">
+      <option value="add">+ Add</option><option value="subtract">− Subtract</option>
+      <option value="multiply">× Multiply</option><option value="divide">÷ Divide</option>
+      <option value="percent">% of</option>
+    </select></label>
+    <label class="field">Second number<input name="second" type="number" step="any" inputmode="decimal" required></label>
+    <div class="bar"><button type="submit" class="primary">Calculate</button><button type="reset">Clear</button></div>
+    <p><strong>Result</strong> <output aria-live="polite">—</output></p>`;
+  const output=form.querySelector('output');
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    const a=form.elements.first.valueAsNumber, b=form.elements.second.valueAsNumber;
+    const operation=form.elements.operation.value;
+    const operations={add:()=>a+b,subtract:()=>a-b,multiply:()=>a*b,divide:()=>a/b,percent:()=>a/100*b};
+    const result=operations[operation]();
+    output.textContent=operation==='divide'&&b===0?'Cannot divide by zero':
+      Number.isFinite(result)?String(Number(result.toPrecision(12))):'Result out of range';
+  });
+  form.addEventListener('reset',()=>{output.textContent='—';});
+  return form;
+}
 function player(){
   if(view.status==='complete')return `<section class="panel"><h1>Tournament complete</h1><p>Championship winner: <strong>${safe(view.champion)}</strong></p><p>Check the final league table on the teacher’s screen.</p></section>`;
   const roundLabel=view.round?`<p class="muted">Round ${view.round} · ${view.lane==='championship'?'Championship':'Consolation'}${view.bye?' · You advance by bye':''}${view.practice?' · Computer match':''}</p>`:'';
@@ -279,8 +307,10 @@ function player(){
       board({title:'Your board',fleet:placements.map((s,i)=>cells(s,lengths[i])),action:step<4?'position':'',isOwn:true});
   }
   const question=view.question;
+  const showCalculator=view.phase!=='finished'&&['eduqas','edexcel'].includes(view.course);
   const title=view.phase==='finished'?(view.draw?'Match drawn':view.won?'You won':'Your opponent won'):view.mine?(view.phase==='fire'?'Choose a square':'Your turn'):`${view.opponent}’s turn`;
-  return `<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${matchScoreboard()}${view.phase==='finished'?'':timer('Turn time left',Math.min(view.deadline,view.matchEndsAt??Infinity))}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
+  return `${showCalculator?'<div class="business-play-layout">':''}<section class="panel"><h1>${safe(title)}</h1>${roundLabel}${matchScoreboard()}${view.phase==='finished'?'':timer('Turn time left',Math.min(view.deadline,view.matchEndsAt??Infinity))}${view.note?`<p class="feedback">${safe(view.note)}</p>`:''}${question?`<p class="muted">${safe(question.topic)}</p><h2>${safe(question.prompt)}</h2><div class="answers">${question.options.map((option,i)=>`<button data-do="answer" data-choice="${i}">${'ABCD'[i]}. ${safe(option)}</button>`).join('')}</div>`:''}</section>
+    ${showCalculator?'<aside id="calculator-slot" aria-label="Business calculator"></aside></div>':''}
     <p class="muted">🔥 Hit &nbsp; <span class="legend-miss">✕</span> Miss &nbsp; <span class="legend-sunk" aria-hidden="true">🔥</span> Sunk</p>
     <div class="boards">${fleetBoard()}${board({title:view.opponent,marks:view.enemyMarks,action:view.mine&&view.phase==='fire'?'fire':''})}</div>`;
 }
@@ -295,6 +325,12 @@ function render(){
   for(const [selector,left] of scrollPositions){
     const region=app.querySelector(selector);
     if(region&&left)region.scrollLeft=left;
+  }
+  const calculatorSlot=app.querySelector('#calculator-slot');
+  if(calculatorSlot){
+    calculator ??= createCalculator();
+    calculatorSlot.append(calculator);
+    if(calculator.contains(focused))focused.focus({preventScroll:true});
   }
   const slot=app.querySelector('#arcade-slot');
   if(arcade&&(!slot||arcadeRound!==view?.round)){
