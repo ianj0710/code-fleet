@@ -139,26 +139,6 @@ header strong::after {
   font-size: .9em;
   vertical-align: .06em;
 }
-/* Snowflakes stay outside the main content area. */
-html::before,
-html::after {
-  content: "";
-  position: fixed;
-  inset-block: 0;
-  width: min(6vw, 86px);
-  pointer-events: none;
-  z-index: 1;
-  background-image: url("./snowflake.png"), url("./snowflake.png"), url("./snowflake.png");
-  background-size: 38px 134px, 28px 191px, 42px 253px;
-  background-position: 0 -29px, 17px -62px, -9px -107px;
-  opacity: .86;
-  animation: christmas-snow 12s linear infinite;
-}
-html::before {inset-inline-start:0}
-html::after {inset-inline-end:0;animation-delay:-5s}
-@keyframes christmas-snow {
-  to {background-position:0 105px,17px 129px,-9px 146px}
-}
 
 /* Keep the winter silhouette behind the game and away from the controls. */
 body {
@@ -167,10 +147,6 @@ body {
   background-repeat:no-repeat;
   background-size:max(100%, 900px) auto;
   background-attachment:fixed;
-}
-@media (prefers-reduced-motion: reduce) {
-  html::before,
-  html::after {animation:none}
 }
 
 .business-play-layout {
