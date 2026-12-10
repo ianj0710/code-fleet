@@ -7,10 +7,11 @@ export {topics};
 export const courses = {
   r13: {
     title: 'KS3 Computing',
-    board: 'R13',
+    board: 'R12 and R13',
     topics: {
       '1': 'Digital Citizenship', '2': 'Computer Hardware',
-      '3': 'Computational Thinking', '4': 'Flowcharts'
+      '3': 'Computational Thinking', '4': 'Flowcharts',
+      '5': 'Digital Safety (iDEA)', '6': 'AI Passport'
     },
     filters: {}
   },
