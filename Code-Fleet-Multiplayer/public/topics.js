@@ -7,7 +7,6 @@ export {topics};
 export const courses = {
   r13: {
     title: 'KS3 Computing',
-    board: 'R12 and R13',
     topics: {
       '1': 'Digital Citizenship', '2': 'Computer Hardware',
       '3': 'Computational Thinking', '4': 'Flowcharts',

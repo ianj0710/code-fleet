@@ -72,7 +72,7 @@ async function run(action,extra){
 function courseSetup(){
   if (!selectedCourse) {
     const cards=Object.entries(courses).map(([id,course])=>
-      `<button type="button" class="course-card" data-course="${id}"><strong>${course.title}</strong><span>${course.board}</span></button>`
+      `<button type="button" class="course-card" data-course="${id}"><strong>${course.title}</strong>${course.board?`<span>${course.board}</span>`:''}</button>`
     ).join('');
     return `<section class="panel course-picker"><h2>Choose a course</h2><p class="muted">Teachers, select a course to set up a room.</p><div class="course-grid">${cards}</div></section>`;
   }
@@ -84,7 +84,7 @@ function courseSetup(){
     `<button type="button" data-filter="${prefix}">${label}</button>`
   ).join('');
   return `<form class="panel" id="create">
-    <div class="bar topbar"><h2 tabindex="-1" id="course-heading">${title} · ${board}</h2><button type="button" data-change-course>Change course</button></div>
+    <div class="bar topbar"><h2 tabindex="-1" id="course-heading">${board?`${title} · ${board}`:title}</h2><button type="button" data-change-course>Change course</button></div>
     <label class="field">Game mode <select name="mode" required><option value="" selected disabled>Choose a game mode</option><option value="tournament">Tournament</option><option value="single">Single round</option></select></label>
     <p>Select the topics for every match.</p>
     <div class="bar">${shortcuts}<button type="button" data-filter="all">All topics</button></div>
@@ -319,7 +319,7 @@ function render(){
   const id=focused?.dataset.do, cell=focused?.dataset.cell??'', choice=focused?.dataset.choice??'';
   leave.hidden=!session;
   const course=view?.course ?? selectedCourse;
-  courseLabel.textContent=course ? courses[course].board : '';
+  courseLabel.textContent=course ? (courses[course].board ?? courses[course].title) : '';
   const scrollPositions=['.championship-scroll','.table-scroll'].map(selector=>[selector,app.querySelector(selector)?.scrollLeft]);
   app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
   for(const [selector,left] of scrollPositions){
