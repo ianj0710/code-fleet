@@ -9,8 +9,17 @@ const key='code-fleet-session';
 const storageFor=name=>name===key?sessionStorage:localStorage;
 const read=key=>{try{return storageFor(key).getItem(key);}catch{return null;}};
 const save=(key,value)=>{try{const storage=storageFor(key);if(value===null)storage.removeItem(key);else storage.setItem(key,value);}catch{}};
-let session=null, selectedCourse=null;
-try{session=JSON.parse(read(key));}catch{}
+const url=new URL(location.href);
+const displayCode=url.searchParams.get('leaderboard');
+const isDisplay=displayCode!==null;
+let session=null, selectedCourse=null, displayLink=null, displayEnded=false;
+if(isDisplay){
+  if(/^[A-HJ-NP-Z2-9]{7}$/.test(displayCode)&&url.hash.length>1)
+    session={code:displayCode,token:url.hash.slice(1),role:'display'};
+  else displayEnded=true;
+} else {
+  try{session=JSON.parse(read(key));}catch{}
+}
 let clockOffset=0, arcade=null, arcadeRound=null, calculator=null;
 let view=null,last='',busy=false,placements=[],vertical=false, shipsHidden=session?.shipsHidden===true;
 const lengths=[5,4,3,2];
@@ -29,6 +38,7 @@ leave.onclick=()=>{
 };
 function setSession(value){
   calculator=null;
+  displayLink=null;
   session=value;view=null;last='';placements=[];vertical=false;shipsHidden=false;
   save(key,value?JSON.stringify(value):null);
   status.textContent='';
@@ -61,8 +71,21 @@ async function run(action,extra){
     status.textContent='';
     if(action==='create'||action==='join') {setSession(data);retryState=true;}
     else if(action==='close') setSession(null);
+    else if(action==='display-link'){
+      const link=new URL(location.href);
+      link.search=new URLSearchParams({leaderboard:session.code});
+      link.hash=data.displayToken;
+      displayLink=link.href;
+      render();
+      try{await navigator.clipboard.writeText(displayLink);status.textContent='Leaderboard link copied.';}
+      catch{status.textContent='Copy the leaderboard address shown below.';}
+    }
     else update(data);
   } catch(error){
+    if(action==='display'&&[403,404].includes(error.status)){
+      displayEnded=true;
+      render();
+    }
     if(action==='state'&&[403,404].includes(error.status))setSession(null);
     status.textContent=error.status?error.message:'Connection lost. The game will try again.';
     retryState=error.status===409&&action!=='state'&&Boolean(session);
@@ -182,6 +205,14 @@ function tournamentDashboard(){
     <section class="panel"><h2>${view.status==='complete'?'Final league table':'Live league table'}</h2><p class="muted">Each correct answer earns 1 point. Match bonuses are 5 for a championship win against a pupil or a Round 1 computer win, 3 for a consolation win or a draw, and 2 for a completed loss.</p><p class="muted">At time up, pupil matches compare correct answers, hits, then total time on correct answers. An exact championship tie is decided by a random draw for advancement. Computer matches compare hits.</p>
     <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col">Pupil</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Correct</th><th scope="col">Shots</th><th scope="col">Hits</th><th scope="col">Ships sunk</th><th scope="col">Points</th>${view.status!=='complete'?'<th scope="col">Match timer</th>':''}</tr></thead><tbody>${rows}</tbody></table></div></section></div>`;
 }
+function leaderboardDisplay(){
+  if(displayEnded)return '<section class="panel"><h1>Leaderboard unavailable</h1><p>Ask the host for the current tournament display link.</p></section>';
+  if(!view)return '<p>Connecting to the leaderboard…</p>';
+  const lobby=view.status==='lobby', complete=view.status==='complete';
+  return `<section class="panel"><h1>${lobby?'Tournament leaderboard':complete?'Tournament complete':`Tournament · Round ${view.round}`}</h1>
+    ${lobby?`<p>Waiting for the teacher to start · ${view.players.length} joined</p>`:complete?`<p>Championship winner: <strong>${safe(view.champion)}</strong></p>`:intermissionTimer()}</section>
+    ${lobby?'':tournamentDashboard()}`;
+}
 function teacher(){
   const lobby=view.status==='lobby', complete=view.status==='complete';
   const link=new URL(location.href);link.search=new URLSearchParams({room:session.code});
@@ -192,7 +223,9 @@ function teacher(){
   if(lobby) controls=`<button class="primary" data-do="start" ${view.players.length>=minimum?'':'disabled'}>${view.tournament?'Start tournament':'Start random matches'}</button>`;
   else if(view.tournament&&!complete) controls=intermissionTimer() || '<span class="muted">Waiting for pupil-versus-pupil matches to finish.</span>';
   else if(!view.tournament) controls=`<ul>${view.matches.map(match=>`<li>${match.names.map(safe).join(' vs ')} · ${match.winner?`${safe(match.winner)} won`:match.phase==='placement'?'Placing ships':'Playing'}</li>`).join('')}</ul>`;
-  return `<section class="panel"><h1>${heading}</h1>${roomDetails}${complete?`<p>Championship winner: <strong>${safe(view.champion)}</strong></p>`:''}<div class="bar">${controls}<button data-do="close">Close room</button></div></section>${view.tournament&&!lobby?tournamentDashboard():''}`;
+  const sharing=view.tournament?`<div class="bar"><button data-do="display-link">Copy spectator link</button>${displayLink?`<a href="${safe(displayLink)}" target="_blank" rel="noopener">Open leaderboard display</a>`:''}</div>
+    ${displayLink?`<label class="field">Leaderboard address <input type="url" readonly value="${safe(displayLink)}"></label>`:''}`:'';
+  return `<section class="panel"><h1>${heading}</h1>${roomDetails}${complete?`<p>Championship winner: <strong>${safe(view.champion)}</strong></p>`:''}<div class="bar">${controls}<button data-do="close">Close room</button></div>${sharing}</section>${view.tournament&&!lobby?tournamentDashboard():''}`;
 }
 function cells(ship,length){
   const pos=ship.vertical?Math.floor(ship.start/7):ship.start%7;
@@ -317,11 +350,11 @@ function player(){
 function render(){
   const focused=document.activeElement;
   const id=focused?.dataset.do, cell=focused?.dataset.cell??'', choice=focused?.dataset.choice??'';
-  leave.hidden=!session;
+  leave.hidden=isDisplay||!session;
   const course=view?.course ?? selectedCourse;
   courseLabel.textContent=course ? (courses[course].board ?? courses[course].title) : '';
   const scrollPositions=['.championship-scroll','.table-scroll'].map(selector=>[selector,app.querySelector(selector)?.scrollLeft]);
-  app.innerHTML=!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
+  app.innerHTML=isDisplay?leaderboardDisplay():!session?welcome():!view?'<p>Connecting to room…</p>':session.role==='teacher'?teacher():player();
   for(const [selector,left] of scrollPositions){
     const region=app.querySelector(selector);
     if(region&&left)region.scrollLeft=left;
@@ -387,6 +420,7 @@ app.addEventListener('click',async event=>{
     return;
   }
   const action=button.dataset.do;
+  if(action==='display-link')return run(action);
   if(action==='start')return run(action);
   if(action==='close'&&confirm('Close this room and end its matches?'))return run('close');
   if(action==='copy'){
@@ -412,7 +446,10 @@ app.addEventListener('click',async event=>{
   }
 });
 render();
-if(session)run('state');
+function refreshRoom(){
+  if(session&&!displayEnded)run(isDisplay?'display':'state');
+}
+refreshRoom();
 setInterval(updateTimer,200);
-setInterval(()=>{if(session && !document.hidden && view?.status!=='complete' && (view?.phase!=='finished'||view?.round))run('state');},2200);
-document.addEventListener('visibilitychange',()=>{if(session&&!document.hidden)run('state');});
+setInterval(()=>{if(session && !document.hidden && (isDisplay||view?.status!=='complete') && (view?.phase!=='finished'||view?.round))refreshRoom();},2200);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshRoom();});

@@ -58,7 +58,7 @@ export default {
       }
       return fail('Could not generate a code. Try again.', 503);
     }
-    const route = url.pathname.match(/^\/api\/([A-HJ-NP-Z2-9]{7})\/(join|state|start|next|draft|place|answer|fire|close)$/);
+    const route = url.pathname.match(/^\/api\/([A-HJ-NP-Z2-9]{7})\/(join|state|start|next|draft|place|answer|fire|close|display-link|display)$/);
     if (!route) return fail('Room not found.', 404);
     return env.ROOMS.getByName(route[1]).fetch('https://room/' + route[2], {method:'POST',body});
   }
@@ -372,6 +372,18 @@ export class Room {
       }
       const host=data.token===room.host;
       const player=room.players.find(p=>p.token===data.token);
+      if (action==='display-link') {
+        if (!host || !room.tournament) return fail('Only the tournament host can create a display link.',403);
+        if (!room.displayToken) {
+          room.displayToken=token();
+          await storage.put('room',room);
+        }
+        return reply({displayToken:room.displayToken});
+      }
+      if (action==='display') {
+        if (!room.displayToken || data.token!==room.displayToken) return fail('This leaderboard link is invalid.',403);
+        return reply(teacherView(room));
+      }
       if (!host && !player) return fail('This browser does not have a room session.',403);
       const snapshot=()=>host?teacherView(room):playerView(room,player);
       const now=Date.now();
